@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import multiprocessing
+import os
 import subprocess
+import sys
 import types
 from collections.abc import Callable, Iterable
 from pathlib import Path, PurePosixPath
-from unittest.mock import Mock
+from unittest.mock import DEFAULT, Mock
 
 import pytest
 from policy_lint import adapters, engine
@@ -390,6 +393,45 @@ def test_failed_adapter_rolls_back_continues_and_exits_incomplete(
     assert [
         (each_finding.rule_id, each_finding.location) for each_finding in lint_report.diagnostics
     ] == [("stable", Location(each_document.path, 3, 1)) for each_document in all_documents]
+
+
+@pytest.mark.parametrize(
+    ("second_fork", "is_worker_killed", "is_lost_while_submitting"),
+    [(DEFAULT, False, False), (BlockingIOError, False, False), (DEFAULT, True, False), (DEFAULT, True, True)],
+)
+def test_workers_match_the_checks_and_a_lost_worker_loses_no_finding(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    second_fork: object,
+    is_worker_killed: bool,
+    is_lost_while_submitting: bool,
+) -> None:
+    lint_process = os.getpid()
+    submit = engine.ProcessPoolExecutor.submit
+
+    def submit_and_wait(*all_arguments: object) -> object:
+        future = submit(*all_arguments)
+        future.exception()
+        return future
+
+    if is_lost_while_submitting:
+        monkeypatch.setattr(engine.ProcessPoolExecutor, "submit", submit_and_wait)
+    fork = Mock(wraps=getattr(os, "fork", None), side_effect=[DEFAULT, second_fork, *[DEFAULT] * 6])
+
+    def check(document: Document, _root: Path) -> tuple[Diagnostic, ...]:
+        if is_worker_killed and os.getpid() != lint_process:
+            os._exit(1)
+        return _stable_diagnostics(document)
+
+    monkeypatch.setattr(os, "fork", fork, raising=False)
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: range(2), raising=False)
+    all_documents = tuple(map(_source_document, ("first.py", "notes.md", "second.py")))
+    rule = DocumentRule("stable", _CHANGED_RULE_SETS, lambda document: document.path.suffix == ".py", check)
+    report = _lint_documents(tmp_path, all_documents, (rule,))
+    assert (len(report.diagnostics), report.failed_rules, fork.call_count) == (
+        2, (), 2 if sys.platform == "linux" else 0
+    )
+    assert not multiprocessing.active_children()
 
 
 def test_process_interrupt_is_not_swallowed(tmp_path: Path) -> None:

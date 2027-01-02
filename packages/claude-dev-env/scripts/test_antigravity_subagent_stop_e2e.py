@@ -8,6 +8,7 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -296,6 +297,9 @@ def test_pre_tool_use_dispatches_subagent_stop_flushed_after_pre_invocation(
             json.dumps({"step_index": 2, "type": "PLANNER_RESPONSE", "content": ""})
             + "\n"
         )
+        stream.write(json.dumps(_system_message_step(3, child_id, "second")) + "\n")
+    read_commands = Mock(wraps=bridge._collect_commands)
+    monkeypatch.setattr(bridge, "_collect_commands", read_commands)
     outcome = bridge.dispatch_antigravity_event(
         "PreToolUse",
         "global",
@@ -307,10 +311,11 @@ def test_pre_tool_use_dispatches_subagent_stop_flushed_after_pre_invocation(
         claude_home,
     )
     assert outcome == {"decision": "allow"}
+    assert [each_call.args[1] for each_call in read_commands.call_args_list] == ["SubagentStop", "PreToolUse"]
     recorded = [
         json.loads(each_line)
         for each_line in log_file.read_text(encoding="utf-8").splitlines()
     ]
-    assert len(recorded) == 1
+    assert len(recorded) == 2
     assert recorded[0]["agent_id"] == child_id
     assert recorded[0]["last_assistant_message"] == verdict

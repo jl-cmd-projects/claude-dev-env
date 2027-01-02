@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import multiprocessing
+import os
 import sys
 from collections.abc import Iterable, Sequence
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
@@ -123,11 +125,13 @@ def _run_rules_on_every_core(
         for each_document in sorted(document_set.documents, key=lambda document: -len(document.text))
         if isinstance(each_rule, DocumentRule)
     ]
+    all_other_children = {*multiprocessing.active_children()}
+    worker_count = min(len(document_set.documents), len(os.sched_getaffinity(0)))
     try:
-        pool = ProcessPoolExecutor(mp_context=multiprocessing.get_context(start_method))
+        pool = ProcessPoolExecutor(worker_count, multiprocessing.get_context(start_method))
     except OSError:
         return _run_selected_rules(all_rules, document_set)
-    with pool:
+    with pool, suppress(OSError, RuntimeError):
         future_by_check = {
             (each_rule.rule_id, id(each_source)): pool.submit(_check_in_worker, each_index)
             for each_index, (each_rule, each_source, _) in enumerate(_all_forked_checks)
@@ -138,7 +142,13 @@ def _run_rules_on_every_core(
                 return rule
             return replace(rule, check=lambda source, *_: future_by_check[rule.rule_id, id(source)].result())
 
-        return _run_selected_rules(tuple(map(with_forked_check, all_rules)), document_set)
+        outcome = _run_selected_rules(tuple(map(with_forked_check, all_rules)), document_set)
+        if not outcome[2]:
+            return outcome
+    for each_worker in {*multiprocessing.active_children()} - all_other_children:
+        each_worker.terminate()
+        each_worker.join()
+    return _run_selected_rules(all_rules, document_set)
 
 
 def _check_in_worker(check_index: int) -> tuple[Diagnostic, ...]:

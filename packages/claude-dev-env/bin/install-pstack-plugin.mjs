@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { findFolderLockers, lockedFolderAdvice, namesALockedFolder } from './folder-lockers.mjs';
 import { SETTINGS_FILE_NAME } from './install-constants.mjs';
 import { hostConfigurationIndent } from './merge_profile_settings.mjs';
@@ -602,7 +603,8 @@ function failedCommandOutcome(allSpecs, host, homeDirectory, executable, command
  * A marketplace clone or plugin copy the run has just fetched is already the
  * newest, and one already recorded gains nothing from an add::
  *
- *     marketplace recorded -> update    marketplace missing -> add    half recorded -> add, update
+ *     marketplace recorded -> update    marketplace missing -> add
+ *     half recorded, or pinned to a branch or folders -> add, update
  *     plugin enabled -> update    plugin disabled -> install, update    plugin missing -> install
  */
 function neededRefreshCommands({ marketplaceName, marketplaceRepository }, allRefreshCommands, claudeRoot) {
@@ -611,7 +613,7 @@ function neededRefreshCommands({ marketplaceName, marketplaceRepository }, allRe
     const settings = loadClaudeSettingsObject(settingsPath);
     const knownEntry = knownMarketplace(settingsPath, marketplaceName);
     const isRecorded = [knownEntry, settings.extraKnownMarketplaces?.[marketplaceName]]
-        .every(eachEntry => eachEntry?.source?.repo === marketplaceRepository)
+        .every(eachEntry => isDeepStrictEqual(eachEntry?.source, { source: 'github', repo: marketplaceRepository }))
         && existsSync(knownEntry.installLocation ?? '');
     const isInstalled = identifier => holdsInstalledCopy(claudeRoot, identifier);
     return allRefreshCommands.filter(([, verb, target]) => {

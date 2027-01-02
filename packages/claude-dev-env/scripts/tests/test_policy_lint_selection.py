@@ -221,6 +221,9 @@ def test_git_blob_unexpected_failure_should_raise(tmp_path: Path) -> None:
     with selection_git.open_blob_batch(tmp_path) as blob_batch:
         with pytest.raises(selection_git.GitSelectionError, match="blob read failed"):
             selection_git.read_blob(blob_batch, "HEAD", "file.py")
+        blob_batch.wait()
+        with pytest.raises(selection_git.GitSelectionError, match="blob read failed"):
+            selection_git.read_blob(blob_batch, "HEAD", "file.py")
 
 
 @pytest.mark.parametrize("file_name", ["two\nlines.py", "return.py\r"])

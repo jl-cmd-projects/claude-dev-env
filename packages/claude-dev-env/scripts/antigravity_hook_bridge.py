@@ -8,13 +8,16 @@ import hashlib
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 from collections.abc import Callable, Iterable, Iterator
-from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from io import DEFAULT_BUFFER_SIZE
 from pathlib import Path
+from queue import SimpleQueue
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
@@ -26,6 +29,7 @@ if _hooks_directory not in sys.path:
 from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS,
     ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS,
+    ALL_EVENTS_A_REFUSAL_ENDS,
     ALL_MCP_EAGER_GITHUB_PATTERNS,
     ANTIGRAVITY_GENERIC_TYPE,
     ANTIGRAVITY_HOOK_BRIDGE_ENV,
@@ -74,6 +78,7 @@ from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     TRANSCRIPT_TASK_FINISHED_PATTERN,
     TRANSCRIPT_USER_SOURCE,
     TRANSCRIPT_USER_TYPE,
+    WINDOWS_TREE_KILL_SECONDS,
 )
 from hooks_constants.background_silence_prompt_constants import (
     ALL_ANTIGRAVITY_NON_PROMPTS,
@@ -633,13 +638,11 @@ def _parse_hook_verdict(stdout: str, stderr: str, returncode: int) -> dict[str, 
     }
 
 
-def _run_hook_command(
+def _start_hook(
     command: str,
-    timeout_seconds: int,
-    all_stdin_fields: dict[str, object],
     project_dir: Path | None,
     cwd: str | None,
-) -> dict[str, str]:
+) -> subprocess.Popen[str] | None:
     process_env = os.environ.copy()
     process_env.setdefault(CLAUDE_CODE_REMOTE_ENV, "true")
     process_env[ANTIGRAVITY_HOOK_BRIDGE_ENV] = ANTIGRAVITY_HOOK_BRIDGE_ENV_VALUE
@@ -664,21 +667,42 @@ def _run_hook_command(
         executable, arguments = command[1:].split('"', 1)
         hook_invocation = [executable, *arguments.split()]
     try:
-        completed = subprocess.run(
+        return subprocess.Popen(
             hook_invocation,
-            input=json.dumps(all_stdin_fields),
-            capture_output=True,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             encoding="utf-8",
             errors="replace",
-            timeout=timeout_seconds,
             env=process_env,
             cwd=run_cwd,
-            check=False,
+            start_new_session=os.name == "posix",
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
-        return _parse_hook_verdict(completed.stdout, completed.stderr, completed.returncode)
-    except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired):
-        return {"decision": DECISION_ALLOW, "reason": "", "context": ""}
+    except (OSError, ValueError):
+        return None
+
+
+def _end_running_hooks(all_hooks: list[subprocess.Popen[str]]) -> None:
+    """End each hook still running, with every process it started.
+
+    macOS refuses a signal to a group whose processes have all ended, where Linux takes it.
+    """
+    all_running = [each_hook for each_hook in all_hooks if each_hook.returncode is None]
+    if sys.platform == "win32" and all_running:
+        all_targets = [each_word for each_hook in all_running for each_word in ("/PID", str(each_hook.pid))]
+        with suppress(OSError, subprocess.TimeoutExpired):
+            subprocess.run(
+                ["taskkill", "/T", "/F", *all_targets],
+                capture_output=True,
+                timeout=WINDOWS_TREE_KILL_SECONDS,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+    for each_hook in all_running:
+        if sys.platform != "win32":
+            with suppress(ProcessLookupError, PermissionError):
+                os.killpg(each_hook.pid, signal.SIGKILL)
+        each_hook.kill()
 
 
 def _run_event_hooks(
@@ -688,15 +712,49 @@ def _run_event_hooks(
     is_wanted: Callable[[str], bool] = bool,
 ) -> list[dict[str, str]]:
     """Run an event's hooks side by side and return their outcomes in settings order."""
-    event, cwd = str(all_stdin_fields["hook_event_name"]), str(all_stdin_fields["cwd"])
+    event = str(all_stdin_fields["hook_event_name"])
     all_calls = [
-        (*each_hook, all_stdin_fields, each_project_dir, cwd)
+        (*each_hook, each_project_dir)
         for each_path, each_project_dir in all_sources
         for each_hook in _collect_commands(each_path, event, all_tool_names)
         if is_wanted(each_hook[0])
     ]
-    with ThreadPoolExecutor(len(all_calls) or 1) as pool:
-        return list(pool.map(lambda each_call: _run_hook_command(*each_call), all_calls))
+    return _run_hooks(all_calls, all_stdin_fields)
+
+
+def _run_hooks(
+    all_calls: list[tuple[str, int, Path | None]], all_stdin_fields: dict[str, object]
+) -> list[dict[str, str]]:
+    """Where a refusal settles the event, the first to arrive ends the hooks still running."""
+    stdin_text = json.dumps(all_stdin_fields)
+    finished: SimpleQueue[tuple[int, dict[str, str]]] = SimpleQueue()
+    all_hooks: list[subprocess.Popen[str]] = []
+    all_outcomes: list[tuple[int, dict[str, str]]] = []
+
+    def _settle(position: int, hook: subprocess.Popen[str], timeout_seconds: int) -> None:
+        outcome: dict[str, str] = {}
+        try:
+            outcome = _parse_hook_verdict(*hook.communicate(stdin_text, timeout_seconds), hook.returncode)
+        except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired):
+            _end_running_hooks([hook])
+            outcome = {"decision": DECISION_ALLOW, "reason": "", "context": ""}
+        finally:
+            finished.put((position, outcome))
+
+    try:
+        for each_command, each_timeout, each_project_dir in all_calls:
+            if hook := _start_hook(each_command, each_project_dir, str(all_stdin_fields["cwd"])):
+                all_hooks.append(hook)
+                all_arguments = (len(all_hooks), hook, each_timeout)
+                threading.Thread(target=_settle, args=all_arguments, daemon=True).start()
+        for _ in all_hooks:
+            all_outcomes.append(finished.get())
+            is_refused = all_outcomes[-1][1].get("decision") == DECISION_DENY
+            if is_refused and all_stdin_fields["hook_event_name"] in ALL_EVENTS_A_REFUSAL_ENDS:
+                break
+    finally:
+        _end_running_hooks(all_hooks)
+    return [each_outcome for _, each_outcome in sorted(all_outcomes)]
 
 
 def _base_claude_payload(
@@ -1081,18 +1139,8 @@ def _run_subagent_stop_hooks(
     )
     claude_payload["agent_id"] = sender_id
     claude_payload["last_assistant_message"] = message_body
-    contexts: list[str] = []
-    for each_command, each_timeout, each_project_dir in all_commands:
-        outcome = _run_hook_command(
-            each_command,
-            each_timeout,
-            claude_payload,
-            each_project_dir,
-            default_cwd,
-        )
-        if outcome["context"]:
-            contexts.append(outcome["context"])
-    return contexts
+    all_outcomes = _run_hooks(all_commands, claude_payload)
+    return [each_outcome["context"] for each_outcome in all_outcomes if each_outcome["context"]]
 
 
 def _unseen_subagent_replies(

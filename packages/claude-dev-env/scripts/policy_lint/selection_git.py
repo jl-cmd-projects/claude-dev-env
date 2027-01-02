@@ -147,8 +147,10 @@ def _git_subprocess_environment() -> dict[str, str]:
 def _read_blob_bytes(blob_batch: subprocess.Popen[bytes], blob_name: str) -> bytes | None:
     if blob_batch.stdin is None or blob_batch.stdout is None:
         raise GitSelectionError(f"Git blob name cannot be read: {blob_name}")
-    blob_batch.stdin.write(blob_name.encode(UTF8_ENCODING) + NUL_BYTE)
-    blob_batch.stdin.flush()
+    try:
+        os.write(blob_batch.stdin.fileno(), blob_name.encode(UTF8_ENCODING) + NUL_BYTE)
+    except OSError as error:
+        raise GitSelectionError(f"Git blob read failed: {blob_name}") from error
     header = blob_batch.stdout.readline()
     missing_reply = f"{blob_name} missing\n".encode(UTF8_ENCODING)
     if header and missing_reply.startswith(header):

@@ -23,6 +23,7 @@ if str(_TESTS_DIRECTORY) not in sys.path:
 from repository_policy_test_support import (
     commit_tracked_files,
     initialize_repository,
+    run_git,
     run_policy,
     write_text,
 )
@@ -131,10 +132,17 @@ def test_should_flag_a_repository_another_owner_holds(
     ],
 )
 def test_should_read_on_a_branch_only_the_files_main_has_not_checked(
-    tmp_path: Path, branch_file: str, is_old_file_read: bool
+    tmp_path: Path, branch_file: str, is_old_file_read: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repository_root = tmp_path / "repo"
+    check_file = Path(tracked_private_terms.__file__).resolve()
+    own_repository = check_file.parents[4]
+    assert (own_repository / ".github" / "workflows" / "private-terms.yml").is_file()
+    copied_check = repository_root / check_file.relative_to(own_repository)
+    monkeypatch.setattr(tracked_private_terms, "__file__", str(copied_check))
     initialize_repository(repository_root)
+    upstream_url = "https://github.com/jl-cmd-projects/claude-dev-env.git"
+    run_git(repository_root, ("remote", "add", "origin", upstream_url))
     write_text(repository_root / "docs" / "old.md", "Built by Acme Widgets.\n")
     commit_tracked_files(repository_root)
     subprocess.run(
@@ -150,3 +158,9 @@ def test_should_read_on_a_branch_only_the_files_main_has_not_checked(
     assert exit_code == FINDINGS_EXIT_CODE
     assert f"{branch_file}:" in branch_text
     assert ("docs/old.md:" in branch_text) is is_old_file_read
+    fork_url = upstream_url.replace("jl-cmd-projects", "someone")
+    run_git(repository_root, ("remote", "set-url", "origin", fork_url))
+    assert "docs/old.md:" in run_policy(repository_root)[1]
+    run_git(repository_root, ("remote", "set-url", "origin", upstream_url))
+    monkeypatch.setattr(tracked_private_terms, "__file__", str(check_file))
+    assert "docs/old.md:" in run_policy(repository_root)[1]

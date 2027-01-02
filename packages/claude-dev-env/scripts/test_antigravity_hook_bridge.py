@@ -10,6 +10,7 @@ import subprocess
 import sys
 import uuid
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -372,7 +373,6 @@ def test_pre_tool_use_keeps_a_deny_beside_failing_hooks_and_allows_the_rest(
         claude_home,
     )
     assert denied == {"decision": "deny", "reason": "blocked command"}
-    assert bridge._drain_advisories("conv-1") == ["undecodable \ufffd"]
 
     allowed = bridge.dispatch_antigravity_event(
         "PreToolUse",
@@ -388,6 +388,61 @@ def test_pre_tool_use_keeps_a_deny_beside_failing_hooks_and_allows_the_rest(
         claude_home,
     )
     assert allowed == {"decision": "allow"}
+    assert "undecodable \ufffd" in bridge._drain_advisories("conv-1")
+
+
+def test_a_hook_that_cannot_be_run_fails_the_bridge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write_settings(tmp_path, {"Stop": [{"hooks": [{"command": "gate"}]}]})
+    monkeypatch.setattr(bridge, "_parse_hook_verdict", Mock(side_effect=MemoryError))
+    with pytest.raises(KeyError):
+        bridge.dispatch_antigravity_event("Stop", "global", {}, tmp_path)
+
+
+def test_a_refusal_stands_when_the_system_refuses_to_signal_a_hook_that_ended(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(os, "killpg", Mock(side_effect=PermissionError), raising=False)
+    hold, refusal = ("import time; time.sleep(5)", "raise SystemExit(2)")
+    all_hooks = [
+        {"command": f'"{sys.executable}" "{_write_script(tmp_path / each_name, each_body)}"'}
+        for each_name, each_body in (("hold.py", hold), ("refusal.py", refusal))
+    ]
+    _write_settings(tmp_path, {"Stop": [{"hooks": all_hooks}]})
+    verdict = bridge.dispatch_antigravity_event("Stop", "global", {}, tmp_path)
+    assert verdict["decision"] == "continue"
+
+
+def test_only_a_refusal_that_settles_the_event_stops_the_hooks_still_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The last hold starts after the others and ends before the check, so any other hold left running shows.
+
+    Each hold waits on a child process that writes the marker, and each refusal waits for that child.
+    """
+    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
+    script = _write_script(
+        tmp_path / "hook.py",
+        "import subprocess, sys, time\nfrom pathlib import Path\n"
+        "marker, role = sys.argv[1:]\nstart = Path(marker + '.start')\n"
+        "if role == 'hold':\n    subprocess.run([sys.executable, __file__, marker, 'child'])\n"
+        "elif role == 'child':\n    start.touch()\n    time.sleep(1)\n    Path(marker + '.end').touch()\n"
+        "else:\n    while not start.exists():\n        time.sleep(0.01)\n    sys.exit(2)\n",
+    )
+    for event, hold_first, decision in (
+        ("PreToolUse", False, "deny"),
+        ("PreToolUse", True, "deny"),
+        ("Stop", True, "continue"),
+        ("PostToolUse", False, None),
+    ):
+        marker = event if hold_first else f"{event}-last"
+        all_roles = ("hold", "refuse") if hold_first else ("refuse", "hold")
+        all_hooks = [{"command": f'"{sys.executable}" "{script}" {marker} {role}'} for role in all_roles]
+        _write_settings(tmp_path, {event: [{"hooks": all_hooks}]})
+        verdict = bridge.dispatch_antigravity_event(
+            event, "global", {"workspacePaths": [str(tmp_path)]}, tmp_path
+        )
+        assert verdict.get("decision") == decision
+    assert [each_path.name for each_path in tmp_path.glob("*.end")] == ["PostToolUse-last.end"]
 
 
 def test_native_gate_denies_without_a_bash_installation(
