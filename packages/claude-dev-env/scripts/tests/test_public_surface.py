@@ -19,7 +19,6 @@ _METHOD = "class A:\n def b(self, x): ..."
 _STATIC = "class A:\n @staticmethod\n def b(x): ..."
 _FLAG = 'p.add_argument("--x")'
 _REQUIRED_FLAG = 'p.add_argument("--x", required=True)'
-_EXTRA = "a no longer takes extra"
 
 _PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 _LIST = "scripts/outside-callers.json"
@@ -41,17 +40,17 @@ _FILE_GONE = ("listed.py is deleted or moved", 1)
     [
         ("def a(): ...", "def _a(): ...", ["a is gone"]),
         ("LIMIT = 1", "", ["LIMIT is gone"]),
-        ("def a(x): ...", "def a(x, y): ...", ["a now requires y"]),
-        ("def a(x): ...", "def a(x, *, y): ...", ["a now requires y"]),
-        ("def a(x=1): ...", "def a(x): ...", ["a x lost its default"]),
-        ("def a(x, y=1): ...", "def a(x): ...", ["a no longer takes y"]),
+        ("def a(x): ...", "def a(x, y): ...", ["a y is now required"]),
+        ("def a(x): ...", "def a(x, *, y): ...", ["a y is now required"]),
+        ("def a(x=1): ...", "def a(x): ...", ["a x is now required"]),
+        ("def a(x, y=1): ...", "def a(x): ...", ["a y is gone"]),
         ("def a(x): ...", "def a(*, x): ...", ["a x moved to another position"]),
-        ("def a(*x): ...", "def a(): ...", [f"{_EXTRA} positional arguments"]),
-        ("def a(**x): ...", "def a(): ...", [f"{_EXTRA} keyword arguments"]),
-        ("def a(): ...", "async def a(): ...", ["a changed between sync and async"]),
-        (_METHOD, _METHOD.replace(", x", ""), ["A.b no longer takes x"]),
-        (_STATIC, _STATIC.replace("(x)", "()"), ["A.b no longer takes x"]),
-        (_RECORD, f"{_RECORD}\n y: int", ["Row.__init__ now requires y"]),
+        ("def a(*x): ...", "def a(): ...", ["a *args is gone"]),
+        ("def a(**x): ...", "def a(): ...", ["a **kwargs is gone"]),
+        ("def a(): ...", "async def a(): ...", ["a await is now required"]),
+        (_METHOD, _METHOD.replace(", x", ""), ["A.b x is gone"]),
+        (_STATIC, _STATIC.replace("(x)", "()"), ["A.b x is gone"]),
+        (_RECORD, f"{_RECORD}\n y: int", ["Row.__init__ y is now required"]),
         (_FLAG, "", ["--x is gone"]),
         (_FLAG, _REQUIRED_FLAG, ["--x is now required"]),
         ("def _a(x): ...", "", []),
@@ -98,7 +97,7 @@ def _stage(repository_root: Path, text_by_path: dict[str, str | None]) -> None:
         (
             {},
             {_LISTED: _NEW_FLAG.replace("limit=1", "limit")},
-            [_FLAG_GONE, ("read limit lost its default", 1)],
+            [_FLAG_GONE, ("read limit is now required", 1)],
         ),
         ({}, {"scripts/free.py": ""}, []),
         ({}, {_LISTED: _TEXT.replace("limit=1", "limit=1, *, is_deep=False")}, []),

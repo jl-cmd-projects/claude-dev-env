@@ -242,9 +242,13 @@ OUTSIDE_CALLERS_MESSAGE = (
 CONSTRUCTOR_NAME = "__init__"
 ALL_BOUND_PARAMETER_NAMES = frozenset({"self", "cls"})
 RECORD_MARKER_PATTERN = re.compile(r"(?:\w+\.)*(?:dataclass|NamedTuple)(?:\(|$)")
-EXTRA_POSITIONAL = "extra positional arguments"
-EXTRA_KEYWORD = "extra keyword arguments"
+ALL_BLOCK_FIELDS = ("body", "orelse", "handlers")
+EXTRA_POSITIONAL = "*args"
+EXTRA_KEYWORD = "**kwargs"
+AWAIT = "await"
+ALL_NEVER_ABSORBED_NAMES = frozenset({EXTRA_POSITIONAL, AWAIT})
 ADD_ARGUMENT_METHOD = "add_argument"
+REQUIRED_FLAG = "required=True"
 
 CONTEXT_BUDGET_RULE_ID = "context-budget"
 CONTEXT_BUDGET_POLICY_RULE_ID = "context-budget-policy"
