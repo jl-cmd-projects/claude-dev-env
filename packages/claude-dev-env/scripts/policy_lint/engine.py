@@ -123,11 +123,21 @@ def _run_rules_on_every_core(
     all_planned_rules = tuple(replace(each_rule, check=partial(_plan_check, each_rule)) for each_rule in all_rules)
     _, executed, failed, skipped = _run_selected_rules(all_planned_rules, document_set)
     _all_forked_checks.sort(key=lambda check: -len(check[1].text) if len(check) > 2 else -sys.maxsize)
-    all_outcomes = _forked_outcomes(start_method)
+    all_indexes = range(len(_all_forked_checks))
+    worker_count = min(len(all_indexes), len(os.sched_getaffinity(0))) or 1
+    all_other_children = {*multiprocessing.active_children()}
+    try:
+        with ProcessPoolExecutor(worker_count, multiprocessing.get_context(start_method)) as pool:
+            all_outcomes = list(pool.map(_run_forked_check, all_indexes))
+    except (OSError, RuntimeError):
+        for each_worker in {*multiprocessing.active_children()} - all_other_children:
+            each_worker.terminate()
+            each_worker.join()
+        all_outcomes = list(map(_run_forked_check, all_indexes))
     all_found = [(each_rule.rule_id, each) for (each_rule, *_), each in zip(_all_forked_checks, all_outcomes)]
     all_failed = {*failed, *(each_id for each_id, each in all_found if each is None)}
     return (
-        [each for each_id, all_each in all_found if each_id not in all_failed for each in all_each or ()],
+        [each for each_id, all_each in all_found if each_id not in all_failed for each in all_each],
         tuple(each_id for each_id in executed if each_id not in all_failed),
         tuple(each_rule.rule_id for each_rule in all_rules if each_rule.rule_id in all_failed),
         skipped,
@@ -137,21 +147,6 @@ def _run_rules_on_every_core(
 def _plan_check(*rule_and_sources: object) -> tuple[Diagnostic, ...]:
     _all_forked_checks.append(rule_and_sources)
     return ()
-
-
-def _forked_outcomes(start_method: str) -> list[tuple[Diagnostic, ...] | None]:
-    all_indexes = range(len(_all_forked_checks))
-    worker_count = min(len(all_indexes), len(os.sched_getaffinity(0)))
-    if worker_count > 1:
-        all_other_children = {*multiprocessing.active_children()}
-        try:
-            with ProcessPoolExecutor(worker_count, multiprocessing.get_context(start_method)) as pool:
-                return list(pool.map(_run_forked_check, all_indexes))
-        except (OSError, RuntimeError):
-            for each_worker in {*multiprocessing.active_children()} - all_other_children:
-                each_worker.terminate()
-                each_worker.join()
-    return list(map(_run_forked_check, all_indexes))
 
 
 def _run_forked_check(check_index: int) -> tuple[Diagnostic, ...] | None:

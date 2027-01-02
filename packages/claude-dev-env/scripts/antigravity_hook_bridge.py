@@ -13,7 +13,6 @@ import sys
 import tempfile
 import threading
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import suppress
 from io import DEFAULT_BUFFER_SIZE
 from pathlib import Path
 from queue import SimpleQueue
@@ -636,7 +635,11 @@ def _parse_hook_verdict(stdout: str, stderr: str, returncode: int) -> dict[str, 
     }
 
 
-def _start_hook(command: str, project_dir: Path | None, cwd: str | None) -> subprocess.Popen[str]:
+def _start_hook(
+    command: str,
+    project_dir: Path | None,
+    cwd: str | None,
+) -> subprocess.Popen[str] | None:
     process_env = os.environ.copy()
     process_env.setdefault(CLAUDE_CODE_REMOTE_ENV, "true")
     process_env[ANTIGRAVITY_HOOK_BRIDGE_ENV] = ANTIGRAVITY_HOOK_BRIDGE_ENV_VALUE
@@ -660,17 +663,20 @@ def _start_hook(command: str, project_dir: Path | None, cwd: str | None) -> subp
     ):
         executable, arguments = command[1:].split('"', 1)
         hook_invocation = [executable, *arguments.split()]
-    return subprocess.Popen(
-        hook_invocation,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        encoding="utf-8",
-        errors="replace",
-        env=process_env,
-        cwd=run_cwd,
-        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-    )
+    try:
+        return subprocess.Popen(
+            hook_invocation,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            encoding="utf-8",
+            errors="replace",
+            env=process_env,
+            cwd=run_cwd,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+    except (OSError, ValueError):
+        return None
 
 
 def _run_event_hooks(
@@ -682,7 +688,6 @@ def _run_event_hooks(
     """Run an event's hooks side by side and return their outcomes in settings order.
 
     Where a refusal settles the event, the first one to arrive stops the hooks still running.
-    A hook that cannot start has no outcome, and one that fails or runs out of time allows.
     """
     event, cwd = str(all_stdin_fields["hook_event_name"]), str(all_stdin_fields["cwd"])
     all_calls = [
@@ -696,7 +701,7 @@ def _run_event_hooks(
     all_hooks: list[subprocess.Popen[str]] = []
     all_outcomes: list[tuple[int, dict[str, str]]] = []
 
-    def settle(position: int, hook: subprocess.Popen[str], timeout_seconds: int) -> None:
+    def settle(hook: subprocess.Popen[str], timeout_seconds: int) -> None:
         outcome: dict[str, str] = {}
         try:
             outcome = _parse_hook_verdict(*hook.communicate(stdin_text, timeout_seconds), hook.returncode)
@@ -704,14 +709,13 @@ def _run_event_hooks(
             hook.kill()
             outcome = {"decision": DECISION_ALLOW, "reason": "", "context": ""}
         finally:
-            finished.put((position, outcome))
+            finished.put((all_hooks.index(hook), outcome))
 
     try:
         for each_command, each_timeout, each_project_dir in all_calls:
-            with suppress(OSError, ValueError):
-                all_hooks.append(_start_hook(each_command, each_project_dir, cwd))
-                all_arguments = (len(all_hooks), all_hooks[-1], each_timeout)
-                threading.Thread(target=settle, args=all_arguments, daemon=True).start()
+            if hook := _start_hook(each_command, each_project_dir, cwd):
+                all_hooks.append(hook)
+                threading.Thread(target=settle, args=(hook, each_timeout), daemon=True).start()
         for _ in all_hooks:
             all_outcomes.append(finished.get())
             if event in ALL_EVENTS_A_REFUSAL_ENDS and all_outcomes[-1][1].get("decision") == DECISION_DENY:

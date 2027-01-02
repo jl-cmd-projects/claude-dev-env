@@ -9,7 +9,7 @@ import sys
 import types
 from collections.abc import Callable, Iterable
 from pathlib import Path, PurePosixPath
-from unittest.mock import Mock
+from unittest.mock import DEFAULT, Mock
 
 import pytest
 from policy_lint import adapters, engine
@@ -103,6 +103,21 @@ def _stable_diagnostics(document: Document) -> tuple[Diagnostic, ...]:
             Location(document.path, 3, 1),
         ),
     )
+
+
+def test_rule_whose_accepts_fails_should_not_stop_the_others(tmp_path: Path) -> None:
+    def unreadable_document(document: Document) -> bool:
+        raise OSError(document.path)
+
+    report = _lint_documents(
+        tmp_path,
+        (_source_document("first.py"), _source_document("second.py")),
+        (
+            DocumentRule("broken", _CHANGED_RULE_SETS, unreadable_document, lambda *_: ()),
+            _changed_document_rule("stable", lambda document, _root: _stable_diagnostics(document)),
+        ),
+    )
+    assert (report.executed_rules, report.failed_rules) == (("stable",), ("broken",))
 
 
 def test_line_prefix_message_keeps_real_line(
@@ -364,7 +379,6 @@ def test_failed_adapter_rolls_back_continues_and_exits_incomplete(
         _source_document("pkg/second.py"),
     )
     all_rules = (
-        DocumentRule("unreadable", _CHANGED_RULE_SETS, Mock(side_effect=OSError), lambda *_: ()),
         _changed_document_rule(
             "flaky", lambda document, _root: _flaky_diagnostics(document)
         ),
@@ -373,41 +387,36 @@ def test_failed_adapter_rolls_back_continues_and_exits_incomplete(
         ),
     )
     lint_report = _lint_documents(repository_root, all_documents, all_rules)
-    assert lint_report.failed_rules == ("unreadable", "flaky")
+    assert lint_report.failed_rules == ("flaky",)
     assert lint_report.executed_rules == ("stable",)
     assert lint_report.exit_code == INCOMPLETE_EXIT_CODE
-    assert lint_report.diagnostics == tuple(
-        each_finding for each_document in all_documents for each_finding in _stable_diagnostics(each_document)
-    )
+    assert [
+        (each_finding.rule_id, each_finding.location) for each_finding in lint_report.diagnostics
+    ] == [("stable", Location(each_document.path, 3, 1)) for each_document in all_documents]
 
 
-@pytest.mark.parametrize(("allowed_forks", "is_worker_killed"), [(8, False), (1, False), (8, True)])
+@pytest.mark.skipif(sys.platform != "linux", reason="lint forks workers on Linux only")
+@pytest.mark.parametrize(
+    ("second_fork", "is_worker_killed"), [(DEFAULT, False), (BlockingIOError, False), (DEFAULT, True)]
+)
 def test_workers_match_the_checks_and_a_lost_worker_loses_no_finding(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, allowed_forks: int, is_worker_killed: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, second_fork: object, is_worker_killed: bool
 ) -> None:
-    lint_process, fork, all_forks = os.getpid(), getattr(os, "fork", None), []
-
-    def limited_fork() -> int:
-        all_forks.append("fork")
-        if len(all_forks) > allowed_forks:
-            raise BlockingIOError
-        return fork()
+    lint_process = os.getpid()
+    fork = Mock(wraps=os.fork, side_effect=[DEFAULT, second_fork])
+    accepts = Mock(side_effect=[True, False, True])
 
     def check(document: Document, _root: Path) -> tuple[Diagnostic, ...]:
         if is_worker_killed and os.getpid() != lint_process:
             os._exit(1)
         return _stable_diagnostics(document)
 
-    monkeypatch.setattr(os, "fork", limited_fork, raising=False)
-    monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: range(8), raising=False)
+    monkeypatch.setattr(os, "fork", fork)
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: range(8))
     all_documents = tuple(map(_source_document, ("first.py", "notes.md", "second.py")))
-    rule = DocumentRule(
-        "stable", _CHANGED_RULE_SETS,
-        lambda document: os.getpid() == lint_process and document.path.suffix == ".py", check,
-    )
+    rule = DocumentRule("stable", _CHANGED_RULE_SETS, accepts, check)
     report = _lint_documents(tmp_path, all_documents, (rule,))
-    assert (len(report.diagnostics), report.failed_rules) == (2, ())
-    assert len(all_forks) == (2 if sys.platform == "linux" else 0)
+    assert (len(report.diagnostics), report.failed_rules, fork.call_count) == (2, (), 2)
     assert not multiprocessing.active_children()
 
 

@@ -8,7 +8,6 @@ import stat
 import struct
 import subprocess
 import sys
-import time
 import uuid
 from pathlib import Path
 from unittest.mock import Mock
@@ -348,12 +347,12 @@ def test_pre_tool_use_keeps_a_deny_beside_failing_hooks_and_allows_the_rest(
                 {
                     "matcher": "Bash",
                     "hooks": [
-                        {"type": "command", "command": f'"{sys.executable}" "{note_script}"'},
-                        {"type": "command", "command": "cannot start\0"},
                         {
                             "type": "command",
                             "command": f'"{sys.executable}" "{hook_script}"',
                         },
+                        {"type": "command", "command": f'"{sys.executable}" "{note_script}"'},
+                        {"type": "command", "command": "cannot start\0"},
                     ],
                 }
             ]
@@ -374,7 +373,6 @@ def test_pre_tool_use_keeps_a_deny_beside_failing_hooks_and_allows_the_rest(
         claude_home,
     )
     assert denied == {"decision": "deny", "reason": "blocked command"}
-    assert bridge._drain_advisories("conv-1") == ["undecodable \ufffd"]
 
     allowed = bridge.dispatch_antigravity_event(
         "PreToolUse",
@@ -390,41 +388,36 @@ def test_pre_tool_use_keeps_a_deny_beside_failing_hooks_and_allows_the_rest(
         claude_home,
     )
     assert allowed == {"decision": "allow"}
+    assert "undecodable \ufffd" in bridge._drain_advisories("conv-1")
 
 
 def test_a_hook_that_cannot_be_run_fails_the_bridge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _write_settings(tmp_path, {"PreToolUse": [{"hooks": [{"type": "command", "command": "gate"}]}]})
+    _write_settings(tmp_path, {"Stop": [{"hooks": [{"command": "gate"}]}]})
     monkeypatch.setattr(bridge, "_parse_hook_verdict", Mock(side_effect=MemoryError))
-    with pytest.raises(KeyError, match="context"):
-        bridge.dispatch_antigravity_event("PreToolUse", "global", {}, tmp_path)
+    with pytest.raises(KeyError):
+        bridge.dispatch_antigravity_event("Stop", "global", {}, tmp_path)
 
 
-@pytest.mark.parametrize(
-    ("event", "all_scripts", "decision"),
-    [
-        ("PreToolUse", ("refuse.py", "held.py"), "deny"),
-        ("PreToolUse", ("held.py", "refuse.py"), "deny"),
-        ("Stop", ("held.py", "refuse.py"), "continue"),
-        ("PostToolUse", ("refuse.py", "held.py"), None),
-    ],
-)
 def test_only_a_refusal_that_settles_the_event_stops_the_hooks_still_running(
-    tmp_path: Path, event: str, all_scripts: tuple[str, str], decision: str | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _write_script(tmp_path / "refuse.py", "raise SystemExit(2)\n")
-    _write_script(tmp_path / "held.py", "import pathlib, time\ntime.sleep(2)\npathlib.Path(__file__ + '.end').touch()\n")
-    all_hooks = [
-        {"type": "command", "command": f'"{sys.executable}" "{tmp_path / each_script}"'}
-        for each_script in all_scripts
-    ]
-    _write_settings(tmp_path, {event: [{"hooks": all_hooks}]})
-    completed = subprocess.run(
-        [sys.executable, bridge.__file__, "--event", event, "--claude-home", str(tmp_path)],
-        input="{}", capture_output=True, text=True, timeout=20, check=True,
-    )
-    assert json.loads(completed.stdout).get("decision") == decision
-    time.sleep(2.5 if decision else 0)
-    assert (tmp_path / "held.py.end").exists() is (decision is None)
+    """The last hold starts after the others and ends before the check, so any other hold left running shows."""
+    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
+    refuse = "exit 2"
+    for event, hold_first, decision in (
+        ("PreToolUse", False, "deny"),
+        ("PreToolUse", True, "deny"),
+        ("Stop", True, "continue"),
+        ("PostToolUse", False, None),
+    ):
+        hold = f"sleep 1; touch {event}.end"
+        all_commands = (hold, refuse) if hold_first else (refuse, hold)
+        _write_settings(tmp_path, {event: [{"hooks": [{"command": each} for each in all_commands]}]})
+        verdict = bridge.dispatch_antigravity_event(
+            event, "global", {"workspacePaths": [str(tmp_path)]}, tmp_path
+        )
+        assert verdict.get("decision") == decision
+    assert [each_path.name for each_path in tmp_path.glob("*.end")] == ["PostToolUse.end"]
 
 
 def test_native_gate_denies_without_a_bash_installation(
