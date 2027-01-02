@@ -72,6 +72,7 @@ jobs:
               - '.github/workflows/**'
               - '.github/labels.yml'
               - '.cursor/BUGBOT.md'
+              - '.gitignore'
               - '.claude/hillclimb/token-reduction/**'
             token_reduction:
               - '.claude/hillclimb/token-reduction/**'

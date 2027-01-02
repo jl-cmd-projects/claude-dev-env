@@ -164,6 +164,17 @@ test('installer copies a directory, passes --check, leaves sibling plugins untou
     assert.equal(stale.status, 1)
     assert.match(stale.stderr, /core\/strip\.mjs .* does not match/)
 
+    const brokenRoot = join(pluginsRoot, 'broken-checkout')
+    mkdirSync(join(brokenRoot, 'packages', 'session-strip', 'hooks'), { recursive: true })
+    writeFileSync(join(brokenRoot, 'packages', 'session-strip', 'hooks', 'strip.ts'), 'enum Unstrippable { A }\n', 'utf8')
+    const before = readFileSync(join(targetDir, 'core', 'journal.mjs'), 'utf8')
+    const broken = spawnSync(process.execPath, [installPath, `--target=${targetDir}`, `--repo-root=${brokenRoot}`, '--no-live'], { encoding: 'utf8' })
+    assert.notEqual(broken.status, 0)
+    assert.equal(readFileSync(join(targetDir, 'core', 'journal.mjs'), 'utf8'), before, 'a failed build must leave the installed core whole')
+    execFileSync(process.execPath, [installPath, `--target=${targetDir}`, '--no-live'], { encoding: 'utf8' })
+    execFileSync(process.execPath, [installPath, `--target=${targetDir}`, '--check', '--no-live'], { encoding: 'utf8' })
+    assert.equal(existsSync(join(targetDir, 'core.staged')), false)
+
     const uninstalled = JSON.parse(execFileSync(process.execPath, [installPath, `--target=${targetDir}`, '--uninstall'], { encoding: 'utf8' }))
     assert.equal(uninstalled.uninstalled, true)
     assert.equal(existsSync(targetDir), false)

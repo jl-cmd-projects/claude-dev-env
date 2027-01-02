@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { buildCoreFiles } from './bin/core-loader.mjs'
@@ -43,11 +43,17 @@ function removeTarget(dir) {
 }
 
 function copyBundle() {
+  const coreFiles = buildCoreFiles(repoRoot)
   if (statOf(targetDir)?.isSymbolicLink()) removeTarget(targetDir)
   mkdirSync(join(targetDir, 'bin'), { recursive: true })
   for (const rel of FILES) copyFileSync(join(srcDir, rel), join(targetDir, rel))
-  mkdirSync(join(targetDir, 'core'), { recursive: true })
-  for (const [name, script] of buildCoreFiles(repoRoot)) writeFileSync(join(targetDir, 'core', name), script, 'utf8')
+  const coreDir = join(targetDir, 'core')
+  const stagedDir = join(targetDir, 'core.staged')
+  rmSync(stagedDir, { recursive: true, force: true })
+  mkdirSync(stagedDir)
+  for (const [name, script] of coreFiles) writeFileSync(join(stagedDir, name), script, 'utf8')
+  rmSync(coreDir, { recursive: true, force: true })
+  renameSync(stagedDir, coreDir)
   const mcp = JSON.parse(readFileSync(join(srcDir, 'mcp_config.json'), 'utf8'))
   mcp.mcpServers.strip.args = [
     ...mcp.mcpServers.strip.args.filter(a => !a.startsWith('--repo-root=')),
