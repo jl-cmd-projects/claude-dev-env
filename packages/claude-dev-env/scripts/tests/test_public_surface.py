@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+
 import pytest
 from policy_lint.public_surface import breaks_between
 
@@ -20,11 +22,31 @@ _COMMAND = 's.add_parser("go")'
 _ROOT = f"p = ArgumentParser()\n{_COMMAND}"
 _GO = f"p = {_COMMAND}"
 _NEW = f'{_COMMAND}\np = s.add_parser("new")'
-_ARGUMENT_GONE = ["A.b x at place 1 is gone", "A.b x by name is gone"]
+_TWO = 'a = s.add_parser("go")\nb = s.add_parser("stop")'
+_ON_GO = f'{_TWO}\na.add_argument("--x")'
+_ON_BOTH = f'{_ON_GO}\nb.add_argument("--x")'
+_IN_HELPER = f"def _c(p):\n {_FLAG}\n{_TWO}\n_c(a)\n_c(b)"
+_IN_LOOP = f"{_TWO}\nfor p in (a, b):\n {_FLAG}"
+_IN_GROUP = f'{_TWO}\ng = a.add_argument_group()\ng.add_argument("--x")'
+_HELPER_REQUIRED = _IN_HELPER.replace(_FLAG, _REQUIRED_FLAG)
+_ALIAS = 'p.add_argument("-y", "--x", required=True)'
+_SWAPPED = ["a y at place 1 is gone", "a x at place 2 is gone"]
+_CLASH = "a x by name beside argument 1 is gone"
+_EXPORT = 'from elsewhere import a\n__all__ = ["a"]\na()'
+_ARGUMENT_GONE = ["A.b x by name is gone", "A.b x at place 1 is gone"]
 _READ_GONE = ["A.b plain read is gone", "A.b x is now required"]
 _UNREAD = "p.add_argument(X)"
 _UNREAD_REQUIRED = ["a flag named by a constant is now required"]
 _FIELD_ADDED = ["Row.__init__ y is now required"]
+_MAIN = "p = ArgumentParser()"
+_REQUIRED_ON_GO = f'{_TWO}\na.add_argument("--x", required=True)'
+_REQUIRED_ON_BOTH = f'{_REQUIRED_ON_GO}\nb.add_argument("--x", required=True)'
+_FLAG_RENAMED = ["--x is gone", "--z is now required"]
+_ALL_SIGNATURES = (
+    *("", "x", "x=0", "x, y", "x, y=0", "x=0, y=0", "x, /", "z, /, x=0"),
+    *("z=0, /, *, x=0", "*, x", "*, x=0, y", "*a", "*a, x=0", "x=0, *a", "x, *a, y"),
+    *("**k", "x, **k", "x, /, **k", "*a, **k", "x=0, *a, **k", "*a, y, **k"),
+)
 
 
 @pytest.mark.parametrize(
@@ -71,6 +93,23 @@ _FIELD_ADDED = ["Row.__init__ y is now required"]
         (_ROOT, f"{_ROOT}\n{_REQUIRED_FLAG}", ["--x is now required"]),
         (_GO, f"{_GO}\n{_REQUIRED_FLAG}", ["--x is now required"]),
         (_UNREAD, _UNREAD.replace("X", "X, required=True"), _UNREAD_REQUIRED),
+        (_ON_GO, _ON_GO.replace("a.", "b."), ["--x is gone"]),
+        (_ON_BOTH, _ON_GO, ["--x is gone"]),
+        (_IN_HELPER, _TWO, ["--x is gone"]),
+        (_TWO, _HELPER_REQUIRED, ["--x is now required"]),
+        (_IN_HELPER, _HELPER_REQUIRED, ["--x is now required"]),
+        (_FLAG, _ALIAS, ["-y/--x is now required"]),
+        (_ALIAS, _REQUIRED_FLAG, ["-y is gone"]),
+        (_REQUIRED_FLAG, _REQUIRED_FLAG.replace("x", "z"), _FLAG_RENAMED),
+        (_REQUIRED_ON_GO, _REQUIRED_ON_BOTH, ["--x is now required"]),
+        (_ALIAS, f'p.add_argument("-y")\n{_REQUIRED_FLAG}', ["--x is now required"]),
+        ("def a(*y, x=0): ...", "def a(x=0, *y): ...", [_CLASH]),
+        ("def a(y, /, *, x=0): ...", "def a(x=0): ...", [_CLASH]),
+        ("def a(x, /, **y): ...", "def a(x, **y): ...", [_CLASH]),
+        ("def a(y, x=0): ...", "def a(x=0, y=0): ...", _SWAPPED),
+        (_EXPORT, "a()", ["a is gone"]),
+        (_SETTER, _GETTER, ["A.b setter is gone"]),
+        (_SETTER, _BARE, ["A.b is gone"]),
         ("def _a(x): ...", "", []),
         ("def a(x): ...", "def a(x, y=1, *z, k=2, **w): ...", []),
         ("def a(x): ...", "from elsewhere import a", []),
@@ -90,6 +129,16 @@ _FIELD_ADDED = ["Row.__init__ y is now required"]
         ("import os\nos.environ['A'] = b", "", []),
         ("from __future__ import annotations", "", []),
         (_GETTER, _SETTER, []),
+        (_SETTER, "class A:\n b = 1", []),
+        (_SETTER, _SETTER.replace("value", "text"), []),
+        (_ON_BOTH, _IN_HELPER, []),
+        (f"{_MAIN}\n{_ON_BOTH}", f"{_MAIN}\n{_IN_HELPER}", []),
+        (_IN_HELPER, _ON_BOTH, []),
+        (_ON_BOTH, _IN_LOOP, []),
+        (_ON_GO, _IN_GROUP, []),
+        (_REQUIRED_FLAG, _ALIAS, []),
+        ("def a(y, x=0): ...", "def a(y, x=0, *z): ...", []),
+        ("def a(x, **y): ...", "def a(x, z=0, **y): ...", []),
         ("class A:\n def __init__(self): ...", _BARE, []),
         (_RECORD, f"{_RECORD}\n y: int = 1", []),
         (_RECORD, _RECORD.replace(" x", " K: ClassVar[int]\n x"), []),
@@ -103,3 +152,29 @@ def test_should_report_only_changes_an_old_caller_cannot_survive(
     all_breaks = breaks_between(prior_text, text)
 
     assert [each_text for _, each_text in all_breaks] == all_expected
+
+
+def _is_accepted(signature: str, place_count: int, all_names: tuple[str, ...]) -> bool:
+    try:
+        eval(f"lambda {signature}: 0")(*range(place_count), **dict.fromkeys(all_names))
+    except TypeError:
+        return False
+    return True
+
+
+@pytest.mark.parametrize("prior", _ALL_SIGNATURES)
+def test_should_agree_with_python_on_which_calls_break(prior: str) -> None:
+    all_calls = [
+        (each_count, all_names)
+        for each_count in range(4)
+        for each_size in range(4)
+        for all_names in itertools.combinations("wxy", each_size)
+        if _is_accepted(prior, each_count, all_names)
+    ]
+
+    for each_signature in _ALL_SIGNATURES:
+        all_breaks = [
+            *breaks_between(f"def a({prior}): ...", f"def a({each_signature}): ...")
+        ]
+        is_broken = not all(_is_accepted(each_signature, *each) for each in all_calls)
+        assert bool(all_breaks) == is_broken, each_signature

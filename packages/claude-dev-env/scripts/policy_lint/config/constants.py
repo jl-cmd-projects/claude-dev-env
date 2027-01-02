@@ -241,6 +241,7 @@ OUTSIDE_CALLERS_MESSAGE = (
     " retire all of it."
 )
 CONSTRUCTOR_NAME = "__init__"
+EXPORTS_NAME = "__all__"
 ALL_BOUND_NAMES = frozenset({"self", "cls"})
 RECORD_MARKER_PATTERN = re.compile(r"(?:\w+\.)*(?:dataclass|NamedTuple)(?:\(|$)")
 KEYWORD_ONLY = "kw_only=True"
@@ -251,7 +252,7 @@ FIELD_PATTERN = re.compile(
 ADD_PARSER_METHOD = "add_parser"
 ALL_COMMAND_LINE_METHODS = frozenset({"add_argument", ADD_PARSER_METHOD})
 REQUIRED_FLAG = "required=True"
-PARSER_PATTERN = re.compile(r".*\.add_parser\('(.*?)'|[\w.]*ArgumentParser\(")
+PARSER_CLASS = "ArgumentParser"
 UNREAD_FLAG = "a flag named by a constant"
 
 CONTEXT_BUDGET_RULE_ID = "context-budget"

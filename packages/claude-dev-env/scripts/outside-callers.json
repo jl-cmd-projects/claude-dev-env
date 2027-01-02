@@ -1,12 +1,17 @@
 {
   "about": "Files that code outside this repository runs or imports, each with the breaks the outside-callers check lets through. Its message says how to retire one.",
   "files": {
+    ".agents/skills/agent-status-page/build_page.mjs": [],
     ".agents/skills/agent-status-page/status_core.js": [],
+    ".agents/skills/agent-status-page/status_core.mjs": [],
     ".agents/skills/codex-cleanse/scripts/cleanse.mjs": [],
+    ".agents/skills/pr-lifecycle/scripts/pull_request.py": [],
+    ".agents/skills/sync-dev-env/scripts/link_plugin_skills.py": [],
     ".agents/skills/usage-pause/scripts/resolve_usage_window.py": [],
     "bin/cde.mjs": [],
     "hooks/blocking/bash_post_call_dispatcher.py": [],
     "hooks/blocking/bash_pre_tool_use_dispatcher.py": [],
+    "hooks/blocking/image_read_size_gate.py": [],
     "hooks/blocking/pii_scanner.py": [],
     "hooks/blocking/pre_tool_use_dispatcher.py": [],
     "hooks/git-hooks/cleanup_push_gate.py": [],
@@ -21,13 +26,17 @@
     "scripts/claude_account_profile.py": [],
     "scripts/claude_chain_usage.py": [],
     "scripts/codex_account_choice.py": [],
+    "scripts/codex_compat_materializer.py": [],
+    "scripts/codex_plan_rules.py": [],
     "scripts/dev_env_scripts_constants/codex_account_constants.py": [],
+    "scripts/dev_env_scripts_constants/contrast_framing_constants.py": [],
     "scripts/dev_env_scripts_constants/grok_worker_constants.py": [],
     "scripts/durable_post_lint.py": [],
     "scripts/grok_headless_runner.py": [],
     "scripts/local_verification/cli.py": [],
     "scripts/local_verification/manifest.py": [],
     "scripts/local_verification/runner.py": [],
+    "scripts/merge_review_receipt.py": [],
     "scripts/policy_lint/engine.py": [],
     "scripts/policy_lint/model.py": [],
     "scripts/policy_lint/registry.py": [],
@@ -38,6 +47,7 @@
     "scripts/resolve_worker_spawn.py": [],
     "scripts/review_closure.py": [],
     "scripts/review_closure_github.py": [],
-    "scripts/review_closure_model.py": []
+    "scripts/review_closure_model.py": [],
+    "scripts/subprocess_window_access.py": []
   }
 }
