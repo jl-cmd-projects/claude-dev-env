@@ -398,6 +398,20 @@ def test_a_hook_that_cannot_be_run_fails_the_bridge(tmp_path: Path, monkeypatch:
         bridge.dispatch_antigravity_event("Stop", "global", {}, tmp_path)
 
 
+def test_a_refusal_stands_when_the_system_refuses_to_signal_a_hook_that_ended(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(os, "killpg", Mock(side_effect=PermissionError), raising=False)
+    hold, refusal = ("import time; time.sleep(5)", "raise SystemExit(2)")
+    all_hooks = [
+        {"command": f'"{sys.executable}" "{_write_script(tmp_path / each_name, each_body)}"'}
+        for each_name, each_body in (("hold.py", hold), ("refusal.py", refusal))
+    ]
+    _write_settings(tmp_path, {"Stop": [{"hooks": all_hooks}]})
+    verdict = bridge.dispatch_antigravity_event("Stop", "global", {}, tmp_path)
+    assert verdict["decision"] == "continue"
+
+
 def test_only_a_refusal_that_settles_the_event_stops_the_hooks_still_running(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

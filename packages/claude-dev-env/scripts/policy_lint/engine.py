@@ -4,7 +4,7 @@ import multiprocessing
 import os
 import sys
 from collections.abc import Iterable, Sequence
-from concurrent.futures import BrokenExecutor, ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
@@ -131,7 +131,7 @@ def _run_rules_on_every_core(
         pool = ProcessPoolExecutor(worker_count, multiprocessing.get_context(start_method))
     except OSError:
         return _run_selected_rules(all_rules, document_set)
-    with pool, suppress(OSError, BrokenExecutor):
+    with pool, suppress(OSError, RuntimeError):
         future_by_check = {
             (each_rule.rule_id, id(each_source)): pool.submit(_check_in_worker, each_index)
             for each_index, (each_rule, each_source, _) in enumerate(_all_forked_checks)

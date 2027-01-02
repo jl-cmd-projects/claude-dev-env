@@ -684,7 +684,10 @@ def _start_hook(
 
 
 def _end_running_hooks(all_hooks: list[subprocess.Popen[str]]) -> None:
-    """End each hook still running, with every process it started."""
+    """End each hook still running, with every process it started.
+
+    macOS refuses a signal to a group whose processes have all ended, where Linux takes it.
+    """
     all_running = [each_hook for each_hook in all_hooks if each_hook.returncode is None]
     if sys.platform == "win32" and all_running:
         all_targets = [each_word for each_hook in all_running for each_word in ("/PID", str(each_hook.pid))]
@@ -697,7 +700,7 @@ def _end_running_hooks(all_hooks: list[subprocess.Popen[str]]) -> None:
             )
     for each_hook in all_running:
         if sys.platform != "win32":
-            with suppress(ProcessLookupError):
+            with suppress(ProcessLookupError, PermissionError):
                 os.killpg(each_hook.pid, signal.SIGKILL)
         each_hook.kill()
 
