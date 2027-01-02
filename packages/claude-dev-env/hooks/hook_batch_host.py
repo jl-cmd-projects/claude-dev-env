@@ -5,10 +5,11 @@
 per script, so the modules the scripts share load once::
 
     stdin:  the event payload
-    argv:   stop-on-deny|run-all  session/a.py  session/b.py
+    argv:   stop-on-deny|run-all|overlap-nested  session/a.py  session/b.py
     stdout: [{"exitCode": 0, "stdout": ""}, {"exitCode": 0, "stdout": "{...}"}]
 
 An exit 2 ends the batch, and ``stop-on-deny`` also ends it at a deny or block.
+``overlap-nested`` runs the nested checkout hooks beside the scripts after them.
 """
 
 from __future__ import annotations
@@ -57,6 +58,8 @@ def main() -> None:
     if nested_run is not None:
         nested_stdout, _ = nested_run.communicate()
         nested_outcome = {"exitCode": nested_run.returncode, "stdout": nested_stdout}
+        if nested_run.returncode == BLOCKING_EXIT_CODE:
+            del all_results[nested_index:]
         all_results.insert(nested_index, nested_outcome)
     sys.stdout.write(json.dumps(all_results))
 

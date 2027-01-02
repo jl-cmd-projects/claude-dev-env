@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
 import subprocess
-from typing import TYPE_CHECKING
+import urllib.error
+import urllib.request
 
 from hooks_constants.subprocess_window import hidden_window_creation_flags
-
-if TYPE_CHECKING:
-    import urllib.request
 
 GH_PROXY_URL_ENV = "CDE_GH_PROXY_URL"
 GH_PROXY_TOKEN_ENV = "CDE_GH_PROXY_TOKEN"
@@ -77,8 +76,6 @@ def origin_owner_repo(cwd: str | None, timeout_seconds: float = 5.0) -> tuple[st
 def _build_proxy_request(
     proxy_url: str, endpoint: str, payload: object | None
 ) -> urllib.request.Request:
-    import urllib.request
-
     normalized_path = endpoint if endpoint.startswith("/") else f"/{endpoint}"
     headers = proxy_request_headers()
     if payload is None:
@@ -99,10 +96,6 @@ def proxy_json_request(
     payload: object | None = None,
 ) -> tuple[object | None, str]:
     """Send a JSON GET or POST request to the local GitHub proxy and return (body, error)."""
-    import http.client
-    import urllib.error
-    import urllib.request
-
     request = _build_proxy_request(proxy_url, endpoint, payload)
     try:
         with urllib.request.urlopen(request, timeout=timeout_seconds) as reply:
