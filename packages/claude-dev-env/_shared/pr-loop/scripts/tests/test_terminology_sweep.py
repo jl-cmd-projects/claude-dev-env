@@ -379,6 +379,27 @@ def test_strict_base_terminology_findings_reports_committed_near_miss(
     assert "premium-request-budget" in all_findings[0]
 
 
+def test_strict_base_terminology_findings_respects_scoped_paths(
+    tmp_path: Path,
+) -> None:
+    comparison_revision = _committed_near_miss_repository(tmp_path)
+    assert (
+        strict_base_terminology_findings(
+            tmp_path, comparison_revision, all_paths=["quota.py"]
+        )
+        == []
+    )
+    assert (
+        strict_base_terminology_findings(tmp_path, comparison_revision, all_paths=[])
+        == []
+    )
+    all_findings = strict_base_terminology_findings(
+        tmp_path, comparison_revision, all_paths=["quota.py", "README.md"]
+    )
+    assert len(all_findings) == 1
+    assert "premium-request-budget" in all_findings[0]
+
+
 def test_parse_added_lines_counts_pre_increment_content_as_added_line() -> None:
     diff_with_pre_increment = (
         "diff --git a/app.mjs b/app.mjs\n"

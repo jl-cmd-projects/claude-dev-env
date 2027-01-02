@@ -72,6 +72,71 @@ def lint(
     )
 
 
+def _changed_files_request(
+    repository_root: Path,
+    all_paths: Sequence[Path | str] | None,
+    base_revision: str | None,
+    is_staged: bool,
+    all_rule_sets: frozenset[str],
+) -> LintRequest:
+    if base_revision is not None and is_staged:
+        raise ValueError("Choose either base_revision or is_staged, not both")
+    all_resolved_paths = (
+        None if all_paths is None else tuple(Path(each_path) for each_path in all_paths)
+    )
+    if base_revision is not None:
+        return LintRequest.base(
+            repository_root, base_revision, all_rule_sets, all_resolved_paths
+        )
+    if is_staged:
+        return LintRequest.staged(repository_root, all_rule_sets, all_resolved_paths)
+    if all_resolved_paths is not None:
+        return LintRequest.files(repository_root, all_resolved_paths, all_rule_sets)
+    raise ValueError("Provide all_paths, base_revision, or is_staged=True")
+
+
+def lint_changed_files(
+    repository_root: Path,
+    all_paths: Sequence[Path | str] | None = None,
+    *,
+    base_revision: str | None = None,
+    is_staged: bool = False,
+    all_rule_sets: frozenset[str] = frozenset({"changed"}),
+    all_registry: Sequence[Rule] | None = None,
+) -> LintReport:
+    """Run the policy linter on one set of changed files.
+
+    ::
+
+        lint_changed_files(repo, base_revision="origin/main")
+        lint_changed_files(repo, ["src/a.py", "src/b.py"], base_revision="origin/main")
+        lint_changed_files(repo, is_staged=True)
+        lint_changed_files(repo, ["src/a.py"])
+
+    Args:
+        repository_root: Repository root containing the files.
+        all_paths: Optional file paths to check. With ``base_revision`` or
+            ``is_staged``, limits the diff to those paths. Without either,
+            checks those worktree files directly.
+        base_revision: Revision compared against the worktree through its
+            merge base with HEAD.
+        is_staged: Whether to lint staged index changes against HEAD.
+        all_rule_sets: Rule sets requested by the caller.
+        all_registry: Optional registry replacement.
+
+    Returns:
+        A report of diagnostics and rule execution state.
+
+    Raises:
+        ValueError: If both ``base_revision`` and ``is_staged`` are set, or if
+            no source is named.
+    """
+    request = _changed_files_request(
+        repository_root, all_paths, base_revision, is_staged, all_rule_sets
+    )
+    return lint(request, all_registry=all_registry)
+
+
 def _is_runtime_path(path: PurePosixPath) -> bool:
     return (
         path.parts[0] != ARCHIVED_SKILLS_DIRECTORY_NAME
@@ -102,6 +167,15 @@ def _runtime_document_set(document_set: DocumentSet) -> DocumentSet:
         for each_pair in document_set.renamed_paths
         if _is_runtime_path(each_pair[1])
     )
+    all_scoped_paths = (
+        None
+        if document_set.scoped_paths is None
+        else tuple(
+            each_path
+            for each_path in document_set.scoped_paths
+            if _is_runtime_path(each_path)
+        )
+    )
     return DocumentSet(
         all_documents,
         document_set.selection,
@@ -109,6 +183,7 @@ def _runtime_document_set(document_set: DocumentSet) -> DocumentSet:
         all_deleted_paths,
         all_renamed_paths,
         document_set.base_revision,
+        all_scoped_paths,
     )
 
 

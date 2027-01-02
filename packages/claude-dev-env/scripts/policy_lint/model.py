@@ -43,12 +43,13 @@ class ExplicitFiles:
 
 @dataclass(frozen=True)
 class StagedChanges:
-    pass
+    paths: tuple[Path, ...] | None = None
 
 
 @dataclass(frozen=True)
 class BaseChanges:
     revision: str
+    paths: tuple[Path, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -107,6 +108,7 @@ class DocumentSet:
     deleted_paths: tuple[PurePosixPath, ...] = ()
     renamed_paths: tuple[tuple[PurePosixPath, PurePosixPath], ...] = ()
     base_revision: str | None = None
+    scoped_paths: tuple[PurePosixPath, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -139,17 +141,20 @@ class LintRequest:
         cls,
         repository_root: Path,
         all_rule_sets: frozenset[str] = frozenset({"changed"}),
+        all_paths: Sequence[Path] | None = None,
     ) -> LintRequest:
         """Build a request for staged index content.
 
         Args:
             repository_root: Repository root.
             all_rule_sets: Rule sets requested by the caller.
+            all_paths: Optional paths that limit the staged diff.
 
         Returns:
             A staged-selection request.
         """
-        return cls(repository_root, StagedChanges(), all_rule_sets)
+        scoped_paths = None if all_paths is None else tuple(all_paths)
+        return cls(repository_root, StagedChanges(scoped_paths), all_rule_sets)
 
     @classmethod
     def base(
@@ -157,6 +162,7 @@ class LintRequest:
         repository_root: Path,
         revision: str,
         all_rule_sets: frozenset[str] = frozenset({"changed"}),
+        all_paths: Sequence[Path] | None = None,
     ) -> LintRequest:
         """Build a request for changes against a base revision.
 
@@ -164,11 +170,13 @@ class LintRequest:
             repository_root: Repository root.
             revision: Revision that identifies the merge-base comparison.
             all_rule_sets: Rule sets requested by the caller.
+            all_paths: Optional paths that limit the base diff.
 
         Returns:
             A base-selection request.
         """
-        return cls(repository_root, BaseChanges(revision), all_rule_sets)
+        scoped_paths = None if all_paths is None else tuple(all_paths)
+        return cls(repository_root, BaseChanges(revision, scoped_paths), all_rule_sets)
 
     @classmethod
     def repository(

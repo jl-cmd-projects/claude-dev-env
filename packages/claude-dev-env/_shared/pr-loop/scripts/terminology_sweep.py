@@ -861,11 +861,24 @@ def _strict_base_tree_names(
     return frozenset(all_present_names)
 
 
-def strict_staged_terminology_findings(repository_root: Path) -> list[str]:
+def _with_diff_pathspecs(
+    all_diff_arguments: Sequence[str],
+    all_paths: Sequence[str] | None,
+) -> tuple[str, ...]:
+    if not all_paths:
+        return tuple(all_diff_arguments)
+    return (*all_diff_arguments, "--", *all_paths)
+
+
+def strict_staged_terminology_findings(
+    repository_root: Path,
+    all_paths: Sequence[str] | None = None,
+) -> list[str]:
     """Return near-miss findings for the staged diff.
 
     Args:
         repository_root: The repository root the staged diff is read from.
+        all_paths: Optional repository-relative paths limiting the diff.
 
     Returns:
         One finding string per near-miss term on a staged prose line.
@@ -874,21 +887,26 @@ def strict_staged_terminology_findings(repository_root: Path) -> list[str]:
         RuntimeError: Git could not read the staged diff or look up an
             identifier in HEAD.
     """
+    if all_paths is not None and not all_paths:
+        return []
     return _strict_terminology_findings(
         repository_root,
-        ALL_GIT_DIFF_CACHED_UNIFIED_ZERO_COMMAND,
+        _with_diff_pathspecs(ALL_GIT_DIFF_CACHED_UNIFIED_ZERO_COMMAND, all_paths),
         GIT_BASE_TREE_REVISION,
     )
 
 
 def strict_base_terminology_findings(
-    repository_root: Path, base_revision: str
+    repository_root: Path,
+    base_revision: str,
+    all_paths: Sequence[str] | None = None,
 ) -> list[str]:
     """Return near-miss findings for worktree changes against a base revision.
 
     Args:
         repository_root: The repository root the worktree diff is read from.
         base_revision: The tree that worktree changes are compared against.
+        all_paths: Optional repository-relative paths limiting the diff.
 
     Returns:
         One finding string per near-miss term on an added prose line.
@@ -897,9 +915,11 @@ def strict_base_terminology_findings(
         RuntimeError: Git could not read the committed diff or look up an
             identifier in the comparison tree.
     """
-    all_arguments = (
-        *ALL_GIT_DIFF_UNIFIED_ZERO_COMMAND,
-        base_revision,
+    if all_paths is not None and not all_paths:
+        return []
+    all_arguments = _with_diff_pathspecs(
+        (*ALL_GIT_DIFF_UNIFIED_ZERO_COMMAND, base_revision),
+        all_paths,
     )
     return _strict_terminology_findings(
         repository_root,

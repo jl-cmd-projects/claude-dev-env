@@ -155,6 +155,35 @@ def test_should_read_text_as_from_stdin_not_disk(tmp_path: Path) -> None:
     assert request.source.text == "EDITOR BUFFER"
 
 
+def test_should_build_base_request_with_scoped_paths(tmp_path: Path) -> None:
+    request = _capture_request(
+        ["--base", "origin/main", "--paths", "src/a.py", "src/b.py"],
+        repository_root=tmp_path,
+    )
+    assert isinstance(request.source, BaseChanges)
+    assert request.source.revision == "origin/main"
+    assert request.source.paths == (Path("src/a.py"), Path("src/b.py"))
+
+
+def test_should_build_staged_request_with_scoped_paths(tmp_path: Path) -> None:
+    request = _capture_request(
+        ["--staged", "--paths", "src/a.py"],
+        repository_root=tmp_path,
+    )
+    assert isinstance(request.source, StagedChanges)
+    assert request.source.paths == (Path("src/a.py"),)
+
+
+def test_should_reject_paths_without_base_or_staged(tmp_path: Path) -> None:
+    exit_code, _, stderr_text = _run_cli(
+        ["--files", "a.py", "--paths", "a.py"],
+        lint_runner=lambda _request: _clean_report(),
+        repository_root=tmp_path,
+    )
+    assert exit_code == 2
+    assert "--paths requires --base or --staged" in stderr_text
+
+
 def test_should_reject_combined_source_flags(tmp_path: Path) -> None:
     calls: list[LintRequest] = []
 

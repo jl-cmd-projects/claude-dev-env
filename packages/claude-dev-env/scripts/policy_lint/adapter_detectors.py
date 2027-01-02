@@ -50,11 +50,21 @@ def terminology_diagnostics(
         all_arguments = (document_set.repository_root,)
     else:
         return ()
+    all_scoped_paths = document_set.scoped_paths
+    if all_scoped_paths is not None and not all_scoped_paths:
+        return ()
     terminology_module = load_module(constants.TERMINOLOGY_SWEEP_MODULE_NAME)
     helper_stdout = StringIO()
     helper_stderr = StringIO()
+    all_keywords: dict[str, object] = (
+        {}
+        if all_scoped_paths is None
+        else {"all_paths": tuple(each_path.as_posix() for each_path in all_scoped_paths)}
+    )
     with redirect_stdout(helper_stdout), redirect_stderr(helper_stderr):
-        all_findings = getattr(terminology_module, checker_name)(*all_arguments)
+        all_findings = getattr(terminology_module, checker_name)(
+            *all_arguments, **all_keywords
+        )
     return tuple(_terminology_diagnostic(each_finding) for each_finding in all_findings)
 
 

@@ -43,6 +43,7 @@ test("help describes lint source modes", () => {
     assert.match(helpText, /--files/);
     assert.match(helpText, /--staged/);
     assert.match(helpText, /--base/);
+    assert.match(helpText, /--paths/);
     assert.match(helpText, /--repository/);
     assert.match(helpText, /--text-as/);
     assert.match(helpText, /cde verify/);

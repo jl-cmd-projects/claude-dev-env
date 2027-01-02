@@ -64,13 +64,15 @@ def _select_source(repository_root: Path, source: object) -> DocumentSet:
         all_documents = _explicit_documents(repository_root, source.paths)
         return DocumentSet(all_documents, SelectionKind.FILES, repository_root)
     if isinstance(source, StagedChanges):
-        return _select_changes(repository_root, True, None)
+        all_scoped_paths = _normalized_optional_paths(repository_root, source.paths)
+        return _select_changes(repository_root, True, None, all_scoped_paths)
     if isinstance(source, BaseChanges):
+        all_scoped_paths = _normalized_optional_paths(repository_root, source.paths)
         merge_base = git_bytes_for(
             repository_root,
             (constants.GIT_MERGE_BASE_ARGUMENT, source.revision, constants.GIT_HEAD_REFERENCE),
         ).decode(constants.UTF8_ENCODING).strip()
-        return _select_changes(repository_root, False, merge_base)
+        return _select_changes(repository_root, False, merge_base, all_scoped_paths)
     if isinstance(source, RepositoryTree):
         return _select_repository_tree(repository_root)
     if isinstance(source, TextDocument):
@@ -80,6 +82,15 @@ def _select_source(repository_root: Path, source: object) -> DocumentSet:
     if isinstance(source, DocumentSet):
         return _normalize_document_set(repository_root, source)
     raise SelectionRunFatal("Unknown source selection")
+
+
+def _normalized_optional_paths(
+    repository_root: Path,
+    all_paths: tuple[Path, ...] | tuple[PurePosixPath, ...] | None,
+) -> tuple[PurePosixPath, ...] | None:
+    if all_paths is None:
+        return None
+    return tuple(_normalize_path(repository_root, each_path) for each_path in all_paths)
 
 
 def _validated_repository_root(repository_root: Path) -> Path:
@@ -142,7 +153,13 @@ def _select_changes(
     repository_root: Path,
     is_staged: bool,
     base_revision: str | None,
+    all_scoped_paths: tuple[PurePosixPath, ...] | None = None,
 ) -> DocumentSet:
+    selection_kind = SelectionKind.STAGED if is_staged else SelectionKind.BASE
+    if all_scoped_paths is not None and not all_scoped_paths:
+        return DocumentSet(
+            (), selection_kind, repository_root, (), (), base_revision, all_scoped_paths
+        )
     all_arguments = [constants.GIT_DIFF_ARGUMENT]
     if is_staged:
         all_arguments.append(constants.GIT_CACHED_FLAG)
@@ -152,8 +169,12 @@ def _select_changes(
         [constants.GIT_NAME_STATUS_FLAG, constants.GIT_FIND_RENAMES_FLAG,
          constants.GIT_ZERO_TERMINATED_FLAG, constants.GIT_SEPARATOR]
     )
+    if all_scoped_paths:
+        all_arguments.extend(each_path.as_posix() for each_path in all_scoped_paths)
     all_records = _parse_change_records(git_bytes_for(repository_root, tuple(all_arguments)))
-    return _documents_from_changes(repository_root, all_records, is_staged, base_revision)
+    return _documents_from_changes(
+        repository_root, all_records, is_staged, base_revision, all_scoped_paths
+    )
 
 
 def _parse_change_records(raw_bytes: bytes) -> tuple[tuple[str, tuple[str, ...]], ...]:
@@ -180,6 +201,7 @@ def _documents_from_changes(
     all_records: tuple[tuple[str, tuple[str, ...]], ...],
     is_staged: bool,
     base_revision: str | None,
+    all_scoped_paths: tuple[PurePosixPath, ...] | None = None,
 ) -> DocumentSet:
     prior_revision = head_revision(repository_root) if is_staged else base_revision
     all_documents: list[Document] = []
@@ -194,7 +216,7 @@ def _documents_from_changes(
     selection_kind = SelectionKind.STAGED if is_staged else SelectionKind.BASE
     return DocumentSet(
         tuple(all_documents), selection_kind, repository_root,
-        tuple(all_deleted_paths), tuple(all_renamed_paths), base_revision,
+        tuple(all_deleted_paths), tuple(all_renamed_paths), base_revision, all_scoped_paths,
     )
 
 
@@ -356,6 +378,9 @@ def _normalize_document_set(repository_root: Path, document_set: DocumentSet) ->
         _normalize_renamed_path(repository_root, each_path)
         for each_path in document_set.renamed_paths
     )
+    all_scoped_paths = _normalized_optional_paths(
+        repository_root, document_set.scoped_paths
+    )
     return DocumentSet(
         all_documents,
         document_set.selection,
@@ -363,6 +388,7 @@ def _normalize_document_set(repository_root: Path, document_set: DocumentSet) ->
         all_deleted_paths,
         all_renamed_paths,
         document_set.base_revision,
+        all_scoped_paths,
     )
 
 
