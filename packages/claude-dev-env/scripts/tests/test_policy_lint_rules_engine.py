@@ -395,7 +395,6 @@ def test_failed_adapter_rolls_back_continues_and_exits_incomplete(
     ] == [("stable", Location(each_document.path, 3, 1)) for each_document in all_documents]
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="lint forks workers on Linux only")
 @pytest.mark.parametrize(
     ("second_fork", "is_worker_killed"), [(DEFAULT, False), (BlockingIOError, False), (DEFAULT, True)]
 )
@@ -403,7 +402,7 @@ def test_workers_match_the_checks_and_a_lost_worker_loses_no_finding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, second_fork: object, is_worker_killed: bool
 ) -> None:
     lint_process = os.getpid()
-    fork = Mock(wraps=os.fork, side_effect=[DEFAULT, second_fork, *[DEFAULT] * 6])
+    fork = Mock(wraps=getattr(os, "fork", None), side_effect=[DEFAULT, second_fork, *[DEFAULT] * 6])
     accepts = Mock(side_effect=[True, False, True])
 
     def check(document: Document, _root: Path) -> tuple[Diagnostic, ...]:
@@ -411,12 +410,14 @@ def test_workers_match_the_checks_and_a_lost_worker_loses_no_finding(
             os._exit(1)
         return _stable_diagnostics(document)
 
-    monkeypatch.setattr(os, "fork", fork)
-    monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: range(8))
+    monkeypatch.setattr(os, "fork", fork, raising=False)
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: range(8), raising=False)
     all_documents = tuple(map(_source_document, ("first.py", "notes.md", "second.py")))
     rule = DocumentRule("stable", _CHANGED_RULE_SETS, accepts, check)
     report = _lint_documents(tmp_path, all_documents, (rule,))
-    assert (len(report.diagnostics), report.failed_rules, fork.call_count) == (2, (), 2)
+    assert (len(report.diagnostics), report.failed_rules, fork.call_count) == (
+        2, (), 2 if sys.platform == "linux" else 0
+    )
     assert not multiprocessing.active_children()
 
 

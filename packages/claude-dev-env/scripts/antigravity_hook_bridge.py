@@ -701,7 +701,7 @@ def _run_event_hooks(
     all_hooks: list[subprocess.Popen[str]] = []
     all_outcomes: list[tuple[int, dict[str, str]]] = []
 
-    def settle(hook: subprocess.Popen[str], timeout_seconds: int) -> None:
+    def _settle(hook: subprocess.Popen[str], timeout_seconds: int) -> None:
         outcome: dict[str, str] = {}
         try:
             outcome = _parse_hook_verdict(*hook.communicate(stdin_text, timeout_seconds), hook.returncode)
@@ -715,7 +715,7 @@ def _run_event_hooks(
         for each_command, each_timeout, each_project_dir in all_calls:
             if hook := _start_hook(each_command, each_project_dir, cwd):
                 all_hooks.append(hook)
-                threading.Thread(target=settle, args=(hook, each_timeout), daemon=True).start()
+                threading.Thread(target=_settle, args=(hook, each_timeout), daemon=True).start()
         for _ in all_hooks:
             all_outcomes.append(finished.get())
             if event in ALL_EVENTS_A_REFUSAL_ENDS and all_outcomes[-1][1].get("decision") == DECISION_DENY:
