@@ -13,11 +13,15 @@ func TestStartRemovesDeadSockets(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows servers listen on TCP")
 	}
-	stateDir, err := os.MkdirTemp("", "cde")
+	parentDir, err := os.MkdirTemp("", "cde")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(stateDir)
+	defer os.RemoveAll(parentDir)
+	stateDir := filepath.Join(parentDir, "h[1]")
+	if err := os.Mkdir(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	deadPath, livePath := filepath.Join(stateDir, "cde-hooks.1.sock"), filepath.Join(stateDir, "cde-hooks.2.sock")
 	dead, err := net.ListenUnix("unix", &net.UnixAddr{Name: deadPath, Net: "unix"})
 	if err != nil {
