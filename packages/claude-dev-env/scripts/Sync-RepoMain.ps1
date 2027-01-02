@@ -307,6 +307,11 @@ function Get-NulSeparatedPaths {
     return @($Output -split "`0" | Where-Object { $_ })
 }
 
+function Get-GitPaths {
+    param([string[]]$Arguments)
+    Get-NulSeparatedPaths -Output (Invoke-GitOrExit -Arguments ($Arguments + '-z') -FailureMessage "git $Arguments failed" -FailureExitCode 1)
+}
+
 function Invoke-AdoptCopiedTree {
     <#
       Moves HEAD and the index of a mirror whose files are refreshed by copy to
@@ -329,41 +334,35 @@ function Invoke-AdoptCopiedTree {
         [Parameter(Mandatory)]
         [string]$RemoteRef
     )
-    $changedOutput = Invoke-GitOrExit -Arguments @('diff', '--name-only', '--no-renames', '-z', $LocalTip) `
-        -FailureMessage 'cannot list the changed files' -FailureExitCode 1
-    $untrackedOutput = Invoke-GitOrExit -Arguments @('ls-files', '--others', '--exclude-standard', '-z') `
-        -FailureMessage 'cannot list the untracked files' -FailureExitCode 1
-    $allLocalPaths = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-NulSeparatedPaths -Output "$changedOutput`0$untrackedOutput"))
+    $allLocalPaths = @(Get-GitPaths 'diff', '--name-only', '--no-renames', $LocalTip) + @(Get-GitPaths 'ls-files', '--others', '--exclude-standard')
     if ($allLocalPaths.Count -eq 0) {
         return $false
     }
 
-    $historyOutput = Invoke-GitOrExit -Arguments @('log', '--first-parent', '--ancestry-path', '-m', '--raw', '--no-abbrev', '--no-renames', '-z', '--format=tree %T commit %H',"$LocalTip..$RemoteRef") `
+    $historyOutput = Invoke-GitOrExit -Arguments @('log', '--first-parent', '--ancestry-path', '-m', '--raw', '--no-abbrev', '--no-renames', '-z', '--format=tree %T commit %H', "$LocalTip..$RemoteRef") `
         -FailureMessage 'cannot list the commits after the local tip' -FailureExitCode 1
     $commitByBlobByPath = [hashtable]::new([System.StringComparer]::Ordinal)
+    foreach ($path in $allLocalPaths) { $commitByBlobByPath[$path] = @{} }
     foreach ($record in [regex]::Matches($historyOutput, 'commit (\w+)|:\d+ \d+ \w+ (\w+) \w+\0([^\0]+)')) {
         $path = $record.Groups[3].Value
         if (-not $path) {
             $commit = $record
         }
-        elseif ($allLocalPaths.Contains($path)) {
-            $commitByBlobByPath[$path] ??= @{}
+        elseif ($commitByBlobByPath.ContainsKey($path)) {
             $commitByBlobByPath[$path][$record.Groups[2].Value] = $commit
         }
     }
 
-    $allPresentPaths, $allAbsentPaths = @($commitByBlobByPath.Keys).Where({ Test-Path -LiteralPath (Join-Path $RepoPath $_) -PathType Leaf }, 'Split')
+    $allPresentPaths, $allAbsentPaths = @($commitByBlobByPath.Keys).Where({ $commitByBlobByPath[$_].Count }).Where({ Test-Path -LiteralPath (Join-Path $RepoPath $_) -PathType Leaf }, 'Split')
     $allDiskBlobs = @($allPresentPaths | & $script:gitPath -C $RepoPath hash-object --stdin-paths 2>$null)
     if ($LASTEXITCODE -ne 0 -or $allDiskBlobs.Count -ne $allPresentPaths.Count) {
         Write-SyncLog -Level 'ERROR' -Message "cannot hash the files on disk: git hashed $($allDiskBlobs.Count) of $($allPresentPaths.Count)"
         exit 1
     }
+    $allDiskBlobs += @('0' * $LocalTip.Length) * $allAbsentPaths.Count
     $blobIndex = 0
-    $allCopiedCommits = @(
-        foreach ($path in $allPresentPaths) { $commitByBlobByPath[$path][$allDiskBlobs[$blobIndex++]] }
-        foreach ($path in $allAbsentPaths) { $commitByBlobByPath[$path]['0' * $LocalTip.Length] }
-    )
-    $newestCopied = $allCopiedCommits | Where-Object { $_ } | Sort-Object -Property Index | Select-Object -First 1
+    $newestCopied = @($allPresentPaths) + @($allAbsentPaths) | ForEach-Object { $commitByBlobByPath[$_][$allDiskBlobs[$blobIndex++]] } |
+        Where-Object { $_ } | Sort-Object -Property Index | Select-Object -First 1
     if (-not $newestCopied) {
         return $false
     }
@@ -375,16 +374,13 @@ function Invoke-AdoptCopiedTree {
     }
     $null = Invoke-GitOrExit -Arguments @('reset', '-q', $copiedCommit) `
         -FailureMessage "adopting $copiedCommit failed" -FailureExitCode 1
-    $differResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z')
-    $deletedResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z', '--diff-filter=D', $LocalTip, $copiedCommit)
-    $allDifferingPaths = @(Get-NulSeparatedPaths -Output $differResult.Output) +
-        @(Get-NulSeparatedPaths -Output $deletedResult.Output | Where-Object { Test-Path -LiteralPath (Join-Path $RepoPath $_) -PathType Leaf })
     $behindCount = Get-GitDecoration -Arguments @('rev-list', '--count', "$copiedCommit..$RemoteRef") -Placeholder '?'
     $subject = Get-GitDecoration -Arguments @('log', '-1', '--format=%h %s') -Placeholder '<subject unavailable>'
     Write-SyncLog -Level 'OK' -Message "$Branch $LocalTip -> $copiedCommit adopted without writing files, $behindCount commit(s) behind $RemoteRef | $subject"
-    if ($allDifferingPaths.Count -gt 0) {
-        $shownPaths = ($allDifferingPaths | Select-Object -First 20) -join '; '
-        Write-SyncLog -Level 'INFO' -Message "$($allDifferingPaths.Count) file(s) left as they are, still waiting for their copy or edited here: $shownPaths"
+    $allLeftPaths = @(Get-GitPaths 'diff', '--name-only', '--no-renames') +
+        @(Get-GitPaths 'diff', '--name-only', '--no-renames', '--diff-filter=D', $LocalTip, $copiedCommit | Where-Object { Test-Path -LiteralPath (Join-Path $RepoPath $_) -PathType Leaf })
+    if ($allLeftPaths.Count -gt 0) {
+        Write-SyncLog -Level 'INFO' -Message "$($allLeftPaths.Count) file(s) left as they are, still waiting for their copy or edited here: $(($allLeftPaths | Select-Object -First 20) -join '; ')"
     }
     return $true
 }
