@@ -270,8 +270,8 @@ def parse_pre_push_stdin(stdin_text: str) -> list[PushRefTarget]:
     """Parse git pre-push stdin lines into push targets."""
     return [
         PushRefTarget(all_fields[LOCAL_REFERENCE_FIELD_INDEX], all_fields[LOCAL_SHA_FIELD_INDEX], all_fields[REMOTE_REFERENCE_FIELD_INDEX])
-        for each_line in stdin_text.splitlines()
-        if len(all_fields := each_line.split()) >= STDIN_LINE_FIELD_COUNT
+        for each_line in stdin_text.split("\n")
+        if len(all_fields := each_line.rsplit(" ", STDIN_LINE_FIELD_COUNT - 1)) == STDIN_LINE_FIELD_COUNT
     ]
 
 
@@ -636,8 +636,8 @@ def _check_all_branches(repo_dir: Path, args: argparse.Namespace, record_dir: Pa
     if code != 0:
         sys.stderr.write(f"Cleanup push gate could not list local branches: {output}\n")
         return 1
-    for each_line in output.splitlines():
-        all_fields = each_line.split()
+    for each_line in output.split("\n"):
+        all_fields = each_line.split(" ")
         if len(all_fields) < MINIMUM_BRANCH_REF_FIELDS:
             continue
         evaluation = evaluate_commit(repo_dir, all_fields[1], args.remote, args.base, record_dir, all_fields[0], all_fields[0], all_git_prefix)
