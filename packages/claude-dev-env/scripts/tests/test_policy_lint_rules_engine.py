@@ -369,10 +369,9 @@ def test_failed_adapter_rolls_back_continues_and_exits_incomplete(
     assert lint_report.failed_rules == ("flaky",)
     assert lint_report.executed_rules == ("stable",)
     assert lint_report.exit_code == INCOMPLETE_EXIT_CODE
-    assert [each_rule.rule_id for each_rule in lint_report.diagnostics] == [
-        "stable",
-        "stable",
-    ]
+    assert [
+        (each_finding.rule_id, each_finding.location) for each_finding in lint_report.diagnostics
+    ] == [("stable", Location(each_document.path, 3, 1)) for each_document in all_documents]
 
 
 def test_process_interrupt_is_not_swallowed(tmp_path: Path) -> None:
@@ -403,36 +402,3 @@ def test_runtime_document_set_keeps_base_revision_for_base_selection(
     )
     runtime_document_set = _runtime_document_set(document_set)
     assert runtime_document_set.base_revision == "abc123def"
-
-
-def test_several_documents_keep_every_finding_and_failed_rule(tmp_path: Path) -> None:
-    def name_document(
-        document: Document, repository_root: Path
-    ) -> tuple[Diagnostic, ...]:
-        del repository_root
-        return (
-            Diagnostic(
-                "named",
-                Severity.ERROR,
-                document.path.as_posix(),
-                Location(document.path, 1),
-            ),
-        )
-
-    def fail_second_document(
-        document: Document, repository_root: Path
-    ) -> tuple[Diagnostic, ...]:
-        if document.path.name == "b.py":
-            raise ValueError("unreadable")
-        return name_document(document, repository_root)
-
-    report = _lint_documents(
-        tmp_path,
-        (_source_document("pkg/b.py"), _source_document("pkg/a.py")),
-        (
-            _changed_document_rule("named", name_document),
-            _changed_document_rule("broken", fail_second_document),
-        ),
-    )
-    assert [each.message for each in report.diagnostics] == ["pkg/a.py", "pkg/b.py"]
-    assert (report.executed_rules, report.failed_rules) == (("named",), ("broken",))

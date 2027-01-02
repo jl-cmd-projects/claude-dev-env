@@ -45,21 +45,17 @@ def _paths_main_has_not_checked(
 
         branch that edits docs/notes.md             -> docs/notes.md
         branch that edits this check or its digests -> every path
-        no change since main, or no origin/main     -> every path
+        only deleted files, no change since main, or no origin/main -> every path
     """
+    all_arguments = repository_constants.ALL_CHANGED_SINCE_MAIN_ARGUMENTS
     try:
-        raw_changed_paths = git_bytes_for(
-            repository_root, repository_constants.ALL_CHANGED_SINCE_MAIN_ARGUMENTS
-        )
+        all_changed_paths = split_nul_tokens(git_bytes_for(repository_root, all_arguments))
     except GitSelectionError:
         return all_tracked_paths
-    all_changed_paths = set(split_nul_tokens(raw_changed_paths))
-    if not all_changed_paths or any(
-        each_path.endswith(repository_constants.ALL_PRIVATE_TERMS_CHECK_FILE_NAMES)
-        for each_path in all_changed_paths
-    ):
+    all_check_files = repository_constants.ALL_PRIVATE_TERMS_CHECK_FILE_NAMES
+    if any(each_path.endswith(all_check_files) for each_path in all_changed_paths):
         return all_tracked_paths
-    return sorted(all_changed_paths.intersection(all_tracked_paths))
+    return sorted({*all_changed_paths}.intersection(all_tracked_paths)) or all_tracked_paths
 
 
 def collect_tracked_private_term_findings(

@@ -206,7 +206,7 @@ def _append_change(
     status: str,
     all_paths: tuple[str, ...],
     is_staged: bool,
-    prior_revision: str | None,
+    base_revision: str | None,
     blob_batch: subprocess.Popen[bytes],
     all_documents: list[Document],
     all_deleted_paths: list[PurePosixPath],
@@ -223,7 +223,7 @@ def _append_change(
     try:
         document = _change_document(
             repository_root, old_path, new_path, normalized_old_path,
-            normalized_new_path, is_staged, prior_revision, blob_batch, status,
+            normalized_new_path, is_staged, base_revision, blob_batch, status,
         )
     except (SelectionItemBlocked, GitBlobItemBlocked):
         return
@@ -239,21 +239,18 @@ def _change_document(
     normalized_old_path: PurePosixPath,
     normalized_new_path: PurePosixPath,
     is_staged: bool,
-    prior_revision: str | None,
+    base_revision: str | None,
     blob_batch: subprocess.Popen[bytes],
     status: str,
 ) -> Document:
     is_rename = status[:1] == "R"
-    prior_text = (
-        None
-        if prior_revision is None or status in {"A", "C"}
-        else read_blob(blob_batch, prior_revision, old_path)
-    )
-    current_text = (
-        read_blob(blob_batch, constants.GIT_INDEX_REFERENCE_PREFIX, new_path)
-        if is_staged
-        else _optional_worktree_text(repository_root, new_path)
-    )
+    prior_text = None
+    if base_revision is not None and status not in {"A", "C"}:
+        prior_text = read_blob(blob_batch, base_revision, old_path)
+    if is_staged:
+        current_text = read_blob(blob_batch, constants.GIT_INDEX_REFERENCE_PREFIX, new_path)
+    else:
+        current_text = _optional_worktree_text(repository_root, new_path)
     if current_text is None:
         raise SelectionRunFatal(f"Git blob is unavailable: {new_path}")
     prior_path = normalized_old_path if is_rename else None
