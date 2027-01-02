@@ -284,7 +284,7 @@ def _run_git(repo_dir: Path, all_arguments: list[str], all_git_prefix: tuple[str
         )
     except (OSError, subprocess.TimeoutExpired) as run_error:
         return 1, str(run_error)
-    return completed.returncode, completed.stdout.strip()
+    return completed.returncode, completed.stdout.removesuffix("\n")
 
 
 def _ask_git(

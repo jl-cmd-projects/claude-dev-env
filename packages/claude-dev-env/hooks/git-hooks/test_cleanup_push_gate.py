@@ -446,11 +446,26 @@ def test_a_failed_search_for_the_branch_below_refuses_the_push(
 
 
 @pytest.mark.parametrize("separator", ["\u00a0", "\u2028"])
-def test_an_unrelated_branch_with_a_unicode_space_leaves_the_push_alone(separator: str, tmp_path: Path) -> None:
+def test_a_branch_below_with_a_unicode_space_in_its_name_is_found(separator: str, tmp_path: Path) -> None:
     repo_dir, record_dir, _ = _create_repo_with_origin_main(tmp_path)
+    _commit_python_lines(repo_dir, "low.py", 60)
     run_git(repo_dir, "push", "-q", "origin", f"HEAD:refs/heads/feat/odd{separator}name")
-    _commit_python_lines(repo_dir, "high.py", 20)
+    _commit_python_lines(repo_dir, "high.py", 60)
     assert cleanup_push_gate.evaluate_commit(repo_dir, record_directory=record_dir).allowed
+
+
+@pytest.mark.parametrize("separator", ["\u00a0", "\u2028"])
+def test_a_pushed_branch_that_ends_in_a_unicode_space_is_not_its_own_branch_below(separator: str, tmp_path: Path) -> None:
+    repo_dir, record_dir, _ = _create_repo_with_origin_main(tmp_path)
+    pushed_branch = f"zz{separator}"
+    run_git(repo_dir, "checkout", "-q", "-b", pushed_branch)
+    _commit_python_lines(repo_dir, "first.py", 60)
+    run_git(repo_dir, "push", "-q", "origin", f"HEAD:refs/heads/{pushed_branch}")
+    _commit_python_lines(repo_dir, "second.py", 60)
+    evaluation = cleanup_push_gate.evaluate_commit(
+        repo_dir, remote_ref=f"refs/heads/{pushed_branch}", record_directory=record_dir
+    )
+    assert "120 functional lines" in evaluation.reason
 
 
 def test_empty_repo_without_base_passes_gracefully(tmp_path: Path) -> None:
