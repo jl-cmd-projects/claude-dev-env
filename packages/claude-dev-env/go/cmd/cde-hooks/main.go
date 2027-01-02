@@ -207,7 +207,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 		if args[0] == "stop" {
 			resp, err = daemon.StopAndWait(*stateDir, 3*time.Second)
 		} else if args[0] == "retire" {
-			err = daemon.Retire(*stateDir, time.Minute)
+			err = daemon.Retire(*stateDir, time.Second)
 		} else {
 			resp, err = daemon.Call(*stateDir, daemon.Request{Action: args[0]}, 3*time.Second)
 		}

@@ -51,11 +51,15 @@ test('cde-hooks daemon serves call, ping, attack blocks, and honest commands end
             const daemonPid = () => JSON.parse(readFileSync(endpointPath, 'utf8')).pid;
             const retiredPid = daemonPid();
             const retire = spawn(binaryPath, ['retire', '--state-dir', stateDir], { stdio: 'ignore' });
-            for (let waits = 0; existsSync(endpointPath) && waits < 300; waits++) await setTimeout(10);
-            callDaemon('claude', 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } });
-            retire.kill();
-            assert.notEqual(daemonPid(), retiredPid);
-            assert.ok(process.kill(retiredPid), 'the retired daemon closed at once');
+            try {
+                for (let waits = 0; existsSync(endpointPath) && waits < 300; waits++) await setTimeout(10);
+                callDaemon('claude', 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } });
+                assert.notEqual(daemonPid(), retiredPid);
+                assert.ok(process.kill(retiredPid, 0), 'the retired daemon closed at once');
+            } finally {
+                retire.kill();
+                process.kill(retiredPid);
+            }
         }
 
         const blockedDelete = callDaemon('claude', 'PreToolUse', {

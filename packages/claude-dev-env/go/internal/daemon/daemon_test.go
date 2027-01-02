@@ -114,7 +114,13 @@ func TestANewServerTakesOverWhileTheRetiredOneFinishes(t *testing.T) {
 		slow <- resp
 	}()
 	<-entered
+	unlock, _ := acquireStartLock(stateDir)
 	go Retire(stateDir, idleTimeout/10)
+	time.Sleep(idleTimeout / 10)
+	if _, err := ReadEndpoint(stateDir); err != nil {
+		t.Fatalf("Retire removed an endpoint file while the start lock was held: %v", err)
+	}
+	unlock()
 	for _, err := ReadEndpoint(stateDir); err == nil; _, err = ReadEndpoint(stateDir) {
 		time.Sleep(time.Millisecond)
 	}
@@ -134,7 +140,7 @@ func TestANewServerTakesOverWhileTheRetiredOneFinishes(t *testing.T) {
 	oldServer.Stop()
 	<-oldDone
 	expectNewServer()
-	unlock, _ := acquireStartLock(stateDir)
+	unlock, _ = acquireStartLock(stateDir)
 	newServer.Stop()
 	<-newDone
 	if _, err := ReadEndpoint(stateDir); err != nil {

@@ -351,11 +351,20 @@ func StopAndWait(stateDir string, timeout time.Duration) (Response, error) {
 }
 
 func Retire(stateDir string, pingInterval time.Duration) error {
+	unlock, ok := acquireStartLock(stateDir)
+	for deadline := time.Now().Add(2 * startLockStaleAfter); !ok; unlock, ok = acquireStartLock(stateDir) {
+		if time.Now().After(deadline) {
+			return errors.New("the start lock stayed busy")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	ep, err := ReadEndpoint(stateDir)
-	if removeErr := os.Remove(endpointFilePath(stateDir)); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+	removeErr := os.Remove(endpointFilePath(stateDir))
+	unlock()
+	if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
 		return removeErr
 	}
-	for pings := 0; pings < 30 && (err == nil || WasRequestSent(err)); pings++ {
+	for deadline := time.Now().Add(30 * time.Minute); time.Now().Before(deadline) && (err == nil || WasRequestSent(err)); {
 		_, err = CallEndpoint(ep, Request{Action: "ping"}, 3*time.Second)
 		time.Sleep(pingInterval)
 	}
