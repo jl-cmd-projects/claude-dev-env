@@ -805,27 +805,26 @@ func (r *Runner) runCalls(event string, calls []scriptCall, raw []byte, shortCir
 	if shortCircuitOnDeny {
 		hostArgs[0] = "stop-on-deny"
 	}
+	for _, call := range calls {
+		if call.exe == r.PythonExe {
+			hostArgs = append(hostArgs, call.rel)
+		}
+	}
 	var results []HookResult
-	for len(calls) > 0 {
-		var ran []HookResult
-		if hostArgs != nil && len(calls) > 1 && calls[0].exe == r.PythonExe {
-			for _, call := range calls {
-				hostArgs = append(hostArgs, call.rel)
+	for _, call := range calls {
+		if len(hostArgs) > 2 && call.exe == r.PythonExe {
+			var hosted []HookResult
+			host := r.runScript(call.exe, "hook_batch_host.py", hostArgs, raw)
+			if json.Unmarshal([]byte(host.Stdout), &hosted) == nil && len(hosted) > 0 {
+				hosted[len(hosted)-1].Stderr = host.Stderr
+				return aggregateResults(event, append(results, hosted...))
 			}
-			host := r.runScript(r.PythonExe, "hook_batch_host.py", hostArgs, raw)
 			hostArgs = nil
-			if json.Unmarshal([]byte(host.Stdout), &ran) == nil && len(ran) > 0 {
-				ran[len(ran)-1].Stderr = host.Stderr
-			}
 		}
-		if len(ran) == 0 {
-			ran = []HookResult{r.runScript(calls[0].exe, calls[0].rel, calls[0].extra, raw)}
-		}
-		results = append(results, ran...)
-		calls = calls[len(ran):]
-		last := ran[len(ran)-1]
-		decision, _, _, _, _, _ := parseHookDecision(last.Stdout)
-		if last.ExitCode == 2 || shortCircuitOnDeny && (decision == "deny" || decision == "block") {
+		result := r.runScript(call.exe, call.rel, call.extra, raw)
+		results = append(results, result)
+		decision, _, _, _, _, _ := parseHookDecision(result.Stdout)
+		if result.ExitCode == 2 || shortCircuitOnDeny && (decision == "deny" || decision == "block") {
 			break
 		}
 	}
