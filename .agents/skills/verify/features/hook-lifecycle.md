@@ -1,6 +1,6 @@
 # Hook lifecycle
 
-The installed package registers SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, SubagentStart, Stop, PermissionDenied, SessionEnd, and InstructionsLoaded hooks. A hook adds context or rewrites a tool input. One PostToolUse hook, `verify_before_acting.py`, returns `block` after a mutating call whose reasoning hedges about what the call changes, and the call it reads has already run. For an `Agent` or `Task` spawn it returns `additionalContext` and no `block`. Policy checks run as linters and continuous-integration jobs.
+The installed package registers SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, SubagentStart, Stop, PermissionDenied, and SessionEnd hooks. A hook adds context or rewrites a tool input. One PostToolUse hook, `verify_before_acting.py`, returns `block` after a mutating call whose reasoning hedges about what the call changes, and the call it reads has already run. For an `Agent` or `Task` spawn it returns `additionalContext` and no `block`. Policy checks run as linters and continuous-integration jobs.
 
 ## Sub-features
 

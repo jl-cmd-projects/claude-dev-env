@@ -73,7 +73,7 @@ When refused tools or the clock stopped you before you cut a tenth of the lines,
 Do not push. Reply in about five lines: what the tests and the main command showed, what you left for the next pass, and any behavior you changed. End your reply with this line:
 LEAN-PASS {commit} <output of git rev-parse HEAD^{{tree}}>
 """
-SPEED_MESSAGE: str = """Speed step: the last lean pass left the main command at {seconds} s. A subagent asked only for speed gets it lower than a pass that also cuts lines, so start one. This runs once, in about {minutes} minutes.
+SPEED_MESSAGE: str = """Speed step: the last lean pass left the main command at {seconds} s. Repeat it, about {minutes} minutes each, until one saves less than a tenth.
 Start a fresh subagent that did not write this code (Agent tool, model opus, effort high), wait for it, and change or rebase nothing it leaves before that commit is pushed. In a runtime without subagent hooks, record its closing LEAN-PASS line as you did for the lean pass. Then run python3 "{script}" check --repo "{repository}" --commit <commit it left> --remote <remote you push to> --remote-ref refs/heads/<branch you push to>, with the same --base as before when you passed one. Once it asks only for a cleanup record, or for nothing, prove that last commit once, yourself, as the lean gate message said, then push.
 Fill in every <...> above the numbered steps, and have the main command's output at {commit} saved before you start it. Give it this prompt:
 
@@ -85,6 +85,7 @@ Diff: git diff {base} {commit}
 Main command: <the command>. Its output at {commit} is in <file>, and it took {seconds} s.
 Test command: <the command that runs this change's tests here>
 1. Time one run yourself, because those seconds may come from a busier machine. When it takes 30 seconds or less, every time you compare, before and after a change, is the middle of three runs. When it takes longer, every one is a single run, and you profile a smaller input. Then profile before you read much, and find the few lines that take most of the time.
+Work out the floor: the seconds this data needs at this machine's bandwidth and cores. List what reads each result on that path. Delete work nothing reads, move once-only work out of the loop, and defer work nothing waits for. Fix the cause: add no cache, timeout or cap in place of fast code.
 2. Change those lines with the Edit tool. Look first for work done twice, files or processes opened in a loop, fixed waits, loops a library call can do at once, and independent work that can use every core.
 3. Run the main command, time it the same way and compare its output with the saved one. Undo a change unless the output is the same and the time drops by a tenth or more. Profile again while there is time.
 4. In one message, run the test command, formatter, linter and git hook run --ignore-missing pre-commit. Fix what they report and commit.
@@ -94,6 +95,6 @@ Suggested route: the four steps above.
 On a blocker: try other routes that reach the outcome; ask the user nothing. Send me a question only I can settle, with your recommended answer, or put it on a line that starts with Question for the starting session: in your last message. Keep working on the rest.
 End the commit message with this line and the measured seconds. When nothing made it faster, make an empty commit that carries it.
 Lean-pass: {commit} {current} <seconds before>/<seconds after> speed
-Do not push. Reply in about three lines: what was slow, what you changed, and both times. End your reply with this line:
+Do not push. Reply in about three lines: what was slow, what you changed, both times, and the floor. End your reply with this line:
 LEAN-PASS {commit} <output of git rev-parse HEAD^{{tree}}>
 """

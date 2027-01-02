@@ -21,7 +21,8 @@ Apply [../shared-rules.md](../shared-rules.md) and [../inverse-trust-pyramid.md]
 - Split into pure `core/`, I/O/cache `ingest/`, browser `ui/`, and static `guards/`.
 - Merge duplicate HTML shells, repeated CSS, and overlapping daemons/watchers into one owner.
 - Drop blocking font `<link>` tags and CSS `@import`; use system or local non-blocking assets.
-- Move `deriveRows`/filters/sorts to `ingest/`; serve `304` via cached buffers + `ETag` (`mtime`/size/hash).
+- Move `deriveRows`/filters/sorts to `ingest/`; build each response once per data change.
+- Answer unchanged requests with `304`.
 - Replace `innerHTML` list rebuilds with keyed DOM patching on one `requestAnimationFrame` scheduler in `ui/`.
 
 ## Structural guards

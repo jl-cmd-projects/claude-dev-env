@@ -54,15 +54,19 @@ var (
 	rePlainLanguagePost = regexp.MustCompile(`^mcp__hearthbot__(post_message|reply|this_task|update_message|update_status)$`)
 )
 
-func (r *Runner) isAntigravityBridge() bool {
+func (r *Runner) callerVariable(name string) string {
 	if r != nil && len(r.Env) > 0 {
-		return r.Env["ANTIGRAVITY_HOOK_BRIDGE"] == "1"
+		return strings.TrimSpace(r.Env[name])
 	}
-	return os.Getenv("ANTIGRAVITY_HOOK_BRIDGE") == "1"
+	return strings.TrimSpace(os.Getenv(name))
 }
 
-func isCloudSession() bool {
-	return strings.EqualFold(strings.TrimSpace(os.Getenv("CLAUDE_CODE_REMOTE")), "tr"+"ue")
+func (r *Runner) isAntigravityBridge() bool {
+	return r.callerVariable("ANTIGRAVITY_HOOK_BRIDGE") == "1"
+}
+
+func (r *Runner) isCloudSession() bool {
+	return strings.EqualFold(r.callerVariable("CLAUDE_CODE_REMOTE"), "tr"+"ue")
 }
 
 func stringField(m map[string]any, key string) string {
@@ -97,12 +101,12 @@ func stepNotesEnabled(configDir string) bool {
 	return configDir != "" && fileExists(filepath.Join(configDir, ".step-notes-on"))
 }
 
-func needsNestedProjectHooks() bool {
-	projectDir := strings.TrimSpace(os.Getenv("CLAUDE_PROJECT_DIR"))
+func (r *Runner) needsNestedProjectHooks() bool {
+	projectDir := r.callerVariable("CLAUDE_PROJECT_DIR")
 	if projectDir == "" {
 		return false
 	}
-	if isCloudSession() {
+	if r.isCloudSession() {
 		return 1 == 1
 	}
 	if fileExists(filepath.Join(projectDir, ".git")) || fileExists(filepath.Join(projectDir, ".claude", "settings.json")) {
@@ -198,10 +202,10 @@ func promptStartsWithBackgroundEnvelope(prompt string) bool {
 	return false
 }
 
-func (r *Runner) runScript(exe string, scriptRel string, extraArgs []string, payload []byte) HookResult {
+func (r *Runner) scriptCommand(exe string, scriptRel string, extraArgs []string) *exec.Cmd {
 	scriptPath := filepath.Join(r.HooksDir, filepath.FromSlash(scriptRel))
 	if !fileExists(scriptPath) {
-		return HookResult{}
+		return nil
 	}
 	args := make([]string, 0, 1+len(extraArgs))
 	args = append(args, scriptPath)
@@ -222,6 +226,14 @@ func (r *Runner) runScript(exe string, scriptRel string, extraArgs []string, pay
 		cmd.Env = ghbroker.SanitizedEnv(baseEnv, r.GHProxyAddr, r.GHProxyToken)
 	} else if len(r.Env) > 0 {
 		cmd.Env = baseEnv
+	}
+	return cmd
+}
+
+func (r *Runner) runScript(exe string, scriptRel string, extraArgs []string, payload []byte) HookResult {
+	cmd := r.scriptCommand(exe, scriptRel, extraArgs)
+	if cmd == nil {
+		return HookResult{}
 	}
 	cmd.Stdin = bytes.NewReader(payload)
 	var outBuf, errBuf bytes.Buffer
@@ -371,31 +383,6 @@ func aggregateResults(event string, results []HookResult) HookResult {
 		return HookResult{ExitCode: 0, Stdout: nonEmpty[0].Stdout, Stderr: combinedStderr}
 	}
 	return HookResult{ExitCode: 0, Stdout: string(encoded) + "\n", Stderr: combinedStderr}
-}
-
-func (r *Runner) runList(event string, scripts []struct {
-	exe   string
-	rel   string
-	extra []string
-}, payload []byte, shortCircuitOnDeny bool) HookResult {
-	if len(scripts) == 0 {
-		return HookResult{}
-	}
-	results := make([]HookResult, 0, len(scripts))
-	for _, s := range scripts {
-		res := r.runScript(s.exe, s.rel, s.extra, payload)
-		results = append(results, res)
-		if res.ExitCode == 2 {
-			break
-		}
-		if shortCircuitOnDeny {
-			dec, _, _, _, _, _ := parseHookDecision(res.Stdout)
-			if dec == "deny" || dec == "block" {
-				break
-			}
-		}
-	}
-	return aggregateResults(event, results)
 }
 
 func normalizeEventName(event string) string {
@@ -609,7 +596,8 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 				r.py("advisory/owning_pull_request_note.py"),
 			)
 		}
-		if toolName != "Skill" && rePRBabysit.MatchString(toolName) {
+		if toolName != "Skill" && rePRBabysit.MatchString(toolName) &&
+			(toolName != "Read" || strings.Contains(strings.ToLower(stringField(toolInput, "file_path")), "babysit")) {
 			calls = append(calls, r.py("blocking/pr_babysit_model_gate.py"))
 		}
 		if toolName != "SendUserFile" && toolName != "mcp__hearthbot__start_thread_session" && reHandoffPacket.MatchString(toolName) {
@@ -618,7 +606,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 		if rePlainLanguagePost.MatchString(toolName) {
 			calls = append(calls, r.py("blocking/plain_language_post_gate.py"))
 		}
-		if needsNestedProjectHooks() {
+		if r.needsNestedProjectHooks() {
 			calls = append(calls, r.py("lifecycle/nested_project_hooks.py"))
 		}
 		if stepNotesEnabled(r.ConfigDir) {
@@ -638,7 +626,9 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 		case "Artifact":
 			calls = append(calls, r.py("session/artifact_link_record.py"))
 		case "Bash", "PowerShell":
-			calls = append(calls, r.py("blocking/bash_post_call_dispatcher.py"))
+			if toolName == "PowerShell" || !policy.IsPlainRead(stringField(toolInput, "command")) {
+				calls = append(calls, r.py("blocking/bash_post_call_dispatcher.py"))
+			}
 		}
 		if reOwnedPRPost.MatchString(toolName) {
 			calls = append(calls, r.py("advisory/owned_pr_review_loop.py"), r.py("advisory/cleanup_label.py"))
@@ -658,7 +648,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 		if fileExists(transcript) {
 			calls = append(calls, r.py("session/skill_loaded_reminder.py"))
 		}
-		if needsNestedProjectHooks() {
+		if r.needsNestedProjectHooks() {
 			calls = append(calls, r.py("lifecycle/nested_project_hooks.py"))
 		}
 		if prompt != "" {
@@ -667,7 +657,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 		if stringField(payload, "session_id") != "" && fileExists(filepath.Join(os.TempDir(), "claude-plugin-baseline-"+stringField(payload, "session_id")+".json")) {
 			calls = append(calls, r.py("session/plugin_change_warning.py"))
 		}
-		if strings.TrimSpace(os.Getenv("CLAUDE_TURN_REVIEW_REPOSITORIES")) != "" {
+		if r.callerVariable("CLAUDE_TURN_REVIEW_REPOSITORIES") != "" {
 			calls = append(calls, r.py("blocking/turn_review_gate.py"))
 		}
 		if promptStartsWithBackgroundEnvelope(prompt) && fileExists(transcript) {
@@ -689,8 +679,11 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 			r.py("blocking/open_tasks_stop_gate.py"),
 			r.py("blocking/auto_mode_refusal_stop_gate.py"),
 			r.py("blocking/agent_status_refresh_stop_gate.py"),
-			r.py("blocking/turn_review_gate.py"),
 		)
+		review := r.scriptCommand(r.PythonExe, "blocking/turn_review_gate.py", nil)
+		if review != nil && r.callerVariable("CLAUDE_TURN_REVIEW_REPOSITORIES") != "" {
+			daemon.StartWithInput(review, raw)
+		}
 		return r.runCalls(event, calls, raw, 1 == 1)
 
 	case "SubagentStop":
@@ -714,7 +707,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 				r.py("session/orchestrator_auto_starter.py"),
 				r.py("session/plugin_session_baseline_writer.py"),
 			)
-			if needsNestedProjectHooks() {
+			if r.needsNestedProjectHooks() {
 				calls = append(calls, r.py("lifecycle/nested_project_hooks.py"))
 			}
 		}
@@ -731,10 +724,6 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 		if stringField(payload, "agent_type") == "workflow-subagent" || stringField(payload, "matcher") == "workflow-subagent" {
 			calls = append(calls, r.py("session/skill_loaded_reminder.py"))
 		}
-		return r.runCalls(event, calls, raw, false)
-
-	case "InstructionsLoaded":
-		calls = append(calls, r.py("observability/instructions_loaded_logger.py"))
 		return r.runCalls(event, calls, raw, false)
 
 	case "PermissionDenied":
@@ -776,7 +765,7 @@ func (r *Runner) dispatchCodex(event string, payload map[string]any, raw []byte)
 		if fileExists(transcript) {
 			calls = append(calls, r.py("session/skill_loaded_reminder.py"))
 		}
-		if needsNestedProjectHooks() {
+		if r.needsNestedProjectHooks() {
 			calls = append(calls, r.py("lifecycle/nested_project_hooks.py"))
 		}
 		if prompt != "" {
@@ -816,17 +805,34 @@ func (r *Runner) dispatchCodex(event string, payload map[string]any, raw []byte)
 }
 
 func (r *Runner) runCalls(event string, calls []scriptCall, raw []byte, shortCircuitOnDeny bool) HookResult {
-	wrapped := make([]struct {
-		exe   string
-		rel   string
-		extra []string
-	}, len(calls))
-	for i, c := range calls {
-		wrapped[i].exe = c.exe
-		wrapped[i].rel = c.rel
-		wrapped[i].extra = c.extra
+	hostArgs := []string{"run-all"}
+	if shortCircuitOnDeny {
+		hostArgs[0] = "stop-on-deny"
 	}
-	return r.runList(event, wrapped, raw, shortCircuitOnDeny)
+	for _, call := range calls {
+		if call.exe == r.PythonExe {
+			hostArgs = append(hostArgs, call.rel)
+		}
+	}
+	var results []HookResult
+	for _, call := range calls {
+		if len(hostArgs) > 2 && call.exe == r.PythonExe {
+			var hosted []HookResult
+			host := r.runScript(call.exe, "hook_batch_host.py", hostArgs, raw)
+			if json.Unmarshal([]byte(host.Stdout), &hosted) == nil && len(hosted) > 0 {
+				hosted[len(hosted)-1].Stderr = host.Stderr
+				return aggregateResults(event, append(results, hosted...))
+			}
+			hostArgs = nil
+		}
+		result := r.runScript(call.exe, call.rel, call.extra, raw)
+		results = append(results, result)
+		decision, _, _, _, _, _ := parseHookDecision(result.Stdout)
+		if result.ExitCode == 2 || shortCircuitOnDeny && (decision == "deny" || decision == "block") {
+			break
+		}
+	}
+	return aggregateResults(event, results)
 }
 
 func WriteResult(res HookResult, stdout io.Writer, stderr io.Writer) int {
