@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -134,7 +135,7 @@ test('MCP server exposes SEP-1865 UI resource, persists interactive drill state 
   }
 })
 
-test('installer copies a directory, passes --check, leaves sibling plugins untouched, and cleanly uninstalls', () => {
+test('installer copies a directory, passes --check, leaves sibling plugins untouched, and cleanly uninstalls', async () => {
   const pluginsRoot = mkdtempSync(join(tmpdir(), 'ss-plugins-'))
   try {
     const siblingDir = join(pluginsRoot, 'mod-deck')
@@ -179,6 +180,11 @@ test('installer copies a directory, passes --check, leaves sibling plugins untou
 
     writeFileSync(join(targetDir, 'core.mjs'), 'export {}\n', 'utf8')
     assert.match(runInstaller('--check').stderr, /^FAIL: core\.mjs .* does not match/m)
+    const installer = spawn(process.execPath, [installPath, `--target=${targetDir}`, '--no-live'], { stdio: 'ignore' })
+    let active = 'export {}\n'
+    for (const deadline = Date.now() + 10_000; active === 'export {}\n' && Date.now() < deadline;) active = readFileSync(join(targetDir, 'core.mjs'), 'utf8')
+    assert.equal(active, installed[1], 'the core must go from the earlier build to the whole new one, and never be missing')
+    await once(installer, 'close')
     assert.deepEqual([runInstaller().status, runInstaller('--check').status], [0, 0])
     assert.deepEqual(coreState(), installed, 'a repeat install must restore the same core and leave nothing staged')
 
