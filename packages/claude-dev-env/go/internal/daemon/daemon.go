@@ -92,12 +92,13 @@ func socketFilePath(stateDir string) string {
 }
 
 func removeDeadSockets(stateDir string) {
-	sockPaths, _ := filepath.Glob(filepath.Join(stateDir, "cde-hooks*.sock"))
-	for _, sockPath := range sockPaths {
-		info, err := os.Lstat(sockPath)
-		if err != nil || info.Mode()&os.ModeSocket == 0 {
+	entries, _ := os.ReadDir(stateDir)
+	for _, entry := range entries {
+		isMatch, _ := filepath.Match("cde-hooks*.sock", entry.Name())
+		if !isMatch || entry.Type()&os.ModeSocket == 0 {
 			continue
 		}
+		sockPath := filepath.Join(stateDir, entry.Name())
 		conn, err := net.DialTimeout("unix", sockPath, time.Second)
 		if err == nil {
 			_ = conn.Close()

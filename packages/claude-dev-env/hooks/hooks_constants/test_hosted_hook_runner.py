@@ -44,8 +44,12 @@ def test_captures_stdout_from_a_printing_hook(tmp_path: Path) -> None:
     assert hook_run.did_crash is False
 
 
-def test_compiles_an_unchanged_script_once_and_a_changed_script_again(tmp_path: Path) -> None:
+def test_compiles_an_unchanged_script_once_and_a_changed_script_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The second run reads saved bytecode, and an edited script compiles again."""
+    monkeypatch.setattr(sys, "dont_write_bytecode", False)
+    monkeypatch.setattr(sys, "pycache_prefix", None)
     probe_path = _write_probe(tmp_path, "print(__name__)\n")
     assert run_hook_capturing_output(probe_path, "{}").captured_stdout == "__main__\n"
     (bytecode_path,) = (tmp_path / "__pycache__").iterdir()
