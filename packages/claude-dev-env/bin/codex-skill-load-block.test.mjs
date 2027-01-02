@@ -13,6 +13,7 @@ import {
     removeCodexDeepenGuidance,
     removeCodexPackageGuidance,
     removeCodexQuestionGuidance,
+    removeGeminiContextFileName,
     renderCodexRuleGuidance,
     withoutSkillLoadBlock,
     DEEPEN_GUIDANCE_BLOCK_END,
@@ -20,6 +21,7 @@ import {
     writeCodexAgentsGuidance,
     writeCodexPackageGuidance,
     writeCodexQuestionGuidance,
+    writeGeminiContextFileName,
 } from './codex-skill-load-block.mjs';
 
 const STALE_SKILL_LOAD_SENTENCE = 'Load the pstack:poteto-mode skill before your first tool call or reply: '
@@ -439,4 +441,42 @@ test('should restore the custom guidance bytes when a retired deepen block is re
     assert.equal(removeCodexDeepenGuidance(homes.codexHome), homes.agentsPath);
     assert.equal(readFileSync(homes.agentsPath, 'utf8'), customGuidance);
     assert.equal(removeCodexDeepenGuidance(homes.codexHome), null);
+});
+
+test('Gemini context fileName adds AGENTS.md beside GEMINI.md, stays idempotent, and restores on remove', (context) => {
+    const geminiHome = mkdtempSync(join(tmpdir(), 'cdev-gemini-settings-'));
+    context.after(() => rmSync(geminiHome, { recursive: true, force: true }));
+    const settingsPath = join(geminiHome, 'settings.json');
+    writeFileSync(settingsPath, JSON.stringify({ security: { auth: { selectedType: 'gemini-api-key' } }, context: { fileName: 'CUSTOM.md' } }, null, 2));
+
+    assert.equal(writeGeminiContextFileName(geminiHome), settingsPath);
+    assert.deepEqual(
+        JSON.parse(readFileSync(settingsPath, 'utf8')),
+        {
+            security: { auth: { selectedType: 'gemini-api-key' } },
+            context: { fileName: ['GEMINI.md', 'CUSTOM.md', 'AGENTS.md'] },
+        },
+    );
+    assert.equal(writeGeminiContextFileName(geminiHome), null);
+
+    assert.equal(removeGeminiContextFileName(geminiHome), settingsPath);
+    assert.deepEqual(
+        JSON.parse(readFileSync(settingsPath, 'utf8')),
+        {
+            security: { auth: { selectedType: 'gemini-api-key' } },
+            context: { fileName: ['GEMINI.md', 'CUSTOM.md'] },
+        },
+    );
+    assert.equal(removeGeminiContextFileName(geminiHome), null);
+});
+
+test('Gemini context fileName skips malformed settings JSON without throwing', (context) => {
+    const geminiHome = mkdtempSync(join(tmpdir(), 'cdev-gemini-bad-json-'));
+    context.after(() => rmSync(geminiHome, { recursive: true, force: true }));
+    const settingsPath = join(geminiHome, 'settings.json');
+    writeFileSync(settingsPath, '{not valid json');
+
+    assert.equal(writeGeminiContextFileName(geminiHome), null);
+    assert.equal(removeGeminiContextFileName(geminiHome), null);
+    assert.equal(readFileSync(settingsPath, 'utf8'), '{not valid json');
 });

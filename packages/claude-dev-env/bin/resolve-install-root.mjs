@@ -157,6 +157,9 @@ export function resolveInstallRoot(options = {}) {
     const antigravitySkillsInstallDirectory = resolve(
         join(antigravityConfigDirectory, MANAGED_SKILLS_DIRECTORY_NAME),
     );
+    const grokHomeDirectory = resolve(
+        join(homeDirectory, '.grok'),
+    );
     const agentsHome = resolveAgentsHome(managedRoot);
     const skillsInstallDirectory = join(agentsHome, MANAGED_SKILLS_DIRECTORY_NAME);
     const agentsInstallDirectory = join(agentsHome, MANAGED_AGENTS_DIRECTORY_NAME);
@@ -180,6 +183,7 @@ export function resolveInstallRoot(options = {}) {
             cursorInstallDirectory,
             antigravityConfigDirectory,
             antigravitySkillsInstallDirectory,
+            grokHomeDirectory,
             agentsHome,
         ],
         codexRulesInstallDirectory,
@@ -188,6 +192,7 @@ export function resolveInstallRoot(options = {}) {
         cursorRulesInstallDirectory,
         antigravityConfigDirectory,
         antigravitySkillsInstallDirectory,
+        grokHomeDirectory,
         agentsHome,
         skillsInstallDirectory,
         agentsInstallDirectory,
