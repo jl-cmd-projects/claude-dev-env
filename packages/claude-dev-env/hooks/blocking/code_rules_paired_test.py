@@ -68,6 +68,8 @@ from code_rules_path_utils import (  # noqa: E402
     is_config_file,
 )
 from code_rules_shared import (  # noqa: E402
+    walk_python_tree,
+    parse_python_source,
     _scope_violations_to_changed_lines,
     is_hook_infrastructure,
     is_migration_file,
@@ -209,11 +211,11 @@ def _collect_referenced_identifiers(source: str) -> set[str]:
         The set of identifiers the test module references.
     """
     try:
-        tree = ast.parse(source)
+        tree = parse_python_source(source)
     except SyntaxError:
         return set()
     all_referenced_identifiers: set[str] = set()
-    for each_node in ast.walk(tree):
+    for each_node in walk_python_tree(tree):
         if isinstance(each_node, ast.Name):
             all_referenced_identifiers.add(each_node.id)
         elif isinstance(each_node, ast.Attribute):
@@ -487,7 +489,7 @@ def check_public_function_missing_paired_test(
     if _module_is_exempt(file_path):
         return []
     try:
-        tree = ast.parse(content)
+        tree = parse_python_source(content)
     except SyntaxError:
         return []
     all_public_definitions = _public_function_definitions(tree)

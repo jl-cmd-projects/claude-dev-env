@@ -13,6 +13,8 @@ if _hooks_directory not in sys.path:
     sys.path.insert(0, _hooks_directory)
 
 from code_rules_shared import (  # noqa: E402
+    walk_python_tree,
+    parse_python_source,
     _scope_violations_to_changed_lines,
     _statement_is_docstring,
     _walk_skipping_nested_functions,
@@ -205,7 +207,7 @@ def check_docstring_format(content: str, file_path: str) -> list[str]:
         return []
 
     try:
-        parsed_tree = ast.parse(content)
+        parsed_tree = parse_python_source(content)
     except SyntaxError:
         return []
 
@@ -303,7 +305,7 @@ def check_docstring_args_match_signature(content: str, file_path: str) -> list[s
     if is_test_file(file_path) or is_hook_infrastructure(file_path):
         return []
     try:
-        parsed_tree = ast.parse(content)
+        parsed_tree = parse_python_source(content)
     except SyntaxError:
         return []
     issues: list[str] = []
@@ -365,7 +367,7 @@ def check_docstring_documents_unreferenced_parameter(
     if is_test_file(file_path) or is_hook_infrastructure(file_path):
         return []
     try:
-        parsed_tree = ast.parse(content)
+        parsed_tree = parse_python_source(content)
     except SyntaxError:
         return []
     issues: list[str] = []
@@ -469,7 +471,7 @@ def check_class_docstring_names_public_methods(
     if is_test_file(file_path) or is_hook_infrastructure(file_path):
         return []
     try:
-        parsed_tree = ast.parse(content)
+        parsed_tree = parse_python_source(content)
     except SyntaxError:
         return []
     issues: list[str] = []
@@ -602,7 +604,7 @@ def check_module_docstring_names_public_checks(content: str, file_path: str) -> 
     if is_strict_test_file(file_path):
         return []
     try:
-        parsed_tree = ast.parse(content)
+        parsed_tree = parse_python_source(content)
     except SyntaxError:
         return []
     module_docstring = ast.get_docstring(parsed_tree) or ""
@@ -703,7 +705,7 @@ def check_module_docstring_scope_omits_data_schema_constants(
     if is_test_file(file_path):
         return []
     try:
-        parsed_tree = ast.parse(content)
+        parsed_tree = parse_python_source(content)
     except SyntaxError:
         return []
     module_docstring = ast.get_docstring(parsed_tree) or ""
@@ -730,7 +732,7 @@ def _names_referenced_in_function(
 ) -> set[str]:
     return {
         each_node.id
-        for each_node in ast.walk(function_node)
+        for each_node in walk_python_tree(function_node)
         if isinstance(each_node, ast.Name)
     }
 
@@ -744,7 +746,7 @@ def _imported_binding_names(import_node: ast.Import | ast.ImportFrom) -> set[str
 
 def _module_defined_and_imported_names(parsed_tree: ast.Module) -> set[str]:
     defined_names: set[str] = set()
-    for each_node in ast.walk(parsed_tree):
+    for each_node in walk_python_tree(parsed_tree):
         if isinstance(each_node, (ast.Import, ast.ImportFrom)):
             defined_names |= _imported_binding_names(each_node)
         elif isinstance(each_node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -756,7 +758,7 @@ def _module_defined_and_imported_names(parsed_tree: ast.Module) -> set[str]:
 
 def _module_attribute_access_names(parsed_tree: ast.Module) -> set[str]:
     attribute_names: set[str] = set()
-    for each_node in ast.walk(parsed_tree):
+    for each_node in walk_python_tree(parsed_tree):
         if isinstance(each_node, ast.Attribute):
             attribute_names.add(each_node.attr)
     return attribute_names
@@ -764,7 +766,7 @@ def _module_attribute_access_names(parsed_tree: ast.Module) -> set[str]:
 
 def _docstring_constant_node_ids(parsed_tree: ast.Module) -> set[int]:
     docstring_node_ids: set[int] = set()
-    for each_node in ast.walk(parsed_tree):
+    for each_node in walk_python_tree(parsed_tree):
         if not isinstance(
             each_node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
         ):
@@ -781,7 +783,7 @@ def _docstring_constant_node_ids(parsed_tree: ast.Module) -> set[int]:
 def _module_string_literal_word_runs(parsed_tree: ast.Module) -> set[str]:
     docstring_node_ids = _docstring_constant_node_ids(parsed_tree)
     word_runs: set[str] = set()
-    for each_node in ast.walk(parsed_tree):
+    for each_node in walk_python_tree(parsed_tree):
         if not (isinstance(each_node, ast.Constant) and isinstance(each_node.value, str)):
             continue
         if id(each_node) in docstring_node_ids:
@@ -915,7 +917,7 @@ def check_docstring_names_undefined_constant(content: str, file_path: str) -> li
     if is_test_file(file_path) or is_hook_infrastructure(file_path):
         return []
     try:
-        parsed_tree = ast.parse(content)
+        parsed_tree = parse_python_source(content)
     except SyntaxError:
         return []
     known_names = _module_defined_and_imported_names(parsed_tree)
@@ -1152,7 +1154,7 @@ def check_docstring_runon_sentence(
     if is_test_file(file_path) or is_hook_infrastructure(file_path):
         return []
     try:
-        parsed_tree = ast.parse(content)
+        parsed_tree = parse_python_source(content)
     except SyntaxError:
         return []
     all_violations_in_walk_order: list[tuple[range, str]] = []
@@ -1226,7 +1228,7 @@ def check_docstring_prose_wall_without_illustration(
     if is_test_file(file_path) or is_hook_infrastructure(file_path):
         return []
     try:
-        parsed_tree = ast.parse(content)
+        parsed_tree = parse_python_source(content)
     except SyntaxError:
         return []
     all_violations_in_walk_order: list[tuple[range, str]] = []

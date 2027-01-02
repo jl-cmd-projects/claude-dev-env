@@ -23,6 +23,8 @@ from code_rules_path_utils import (  # noqa: E402
     is_config_file,
 )
 from code_rules_shared import (  # noqa: E402
+    walk_python_tree,
+    parse_python_source,
     _scope_violations_to_changed_lines,
     get_file_extension,
     is_migration_file,
@@ -78,7 +80,7 @@ def _number_constants(content: str) -> tuple[tuple[int, int, str, bool], ...]:
     blocking check and the advisory read the same file in turn, so one parse serves both.
     """
     try:
-        tree = ast.parse(content)
+        tree = parse_python_source(content)
     except SyntaxError:
         return ()
     found: list[tuple[int, int, str, bool]] = []
@@ -176,7 +178,7 @@ def _references_dunder_file(node: ast.AST) -> bool:
     """Return True when the expression tree reads ``__file__``."""
     return any(
         isinstance(each_node, ast.Name) and each_node.id == "__file__"
-        for each_node in ast.walk(node)
+        for each_node in walk_python_tree(node)
     )
 
 
@@ -241,7 +243,7 @@ def _module_anchor_signatures(module_tree: ast.Module) -> dict[tuple[int, str], 
             assigned_expression = each_statement.value
         else:
             continue
-        for each_node in ast.walk(assigned_expression):
+        for each_node in walk_python_tree(assigned_expression):
             signature = _anchored_join_signature(each_node)
             if signature is not None:
                 signatures_by_key.setdefault(signature, each_statement.lineno)
@@ -296,7 +298,7 @@ def check_config_duplicate_path_anchor(content: str, file_path: str) -> list[str
     if not _config_anchor_check_applies(file_path):
         return []
     try:
-        module_tree = ast.parse(content)
+        module_tree = parse_python_source(content)
     except SyntaxError:
         return []
     written_signatures = _module_anchor_signatures(module_tree)

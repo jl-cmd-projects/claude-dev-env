@@ -12,6 +12,8 @@ if _hooks_directory not in sys.path:
     sys.path.insert(0, _hooks_directory)
 
 from code_rules_shared import (  # noqa: E402
+    walk_python_tree,
+    parse_python_source,
     is_test_file,
 )
 
@@ -36,7 +38,7 @@ def _string_literals_with_lines(tree: ast.Module) -> list[tuple[str, int]]:
         A list of ``(string_value, line_number)`` pairs, one per string constant.
     """
     literals: list[tuple[str, int]] = []
-    for each_node in ast.walk(tree):
+    for each_node in walk_python_tree(tree):
         if isinstance(each_node, ast.Constant) and isinstance(each_node.value, str):
             literals.append((each_node.value, each_node.lineno))
     return literals
@@ -167,7 +169,7 @@ def check_orphan_css_classes(content: str, file_path: str) -> list[str]:
     if is_test_file(file_path):
         return []
     try:
-        tree = ast.parse(content)
+        tree = parse_python_source(content)
     except SyntaxError:
         return []
     all_string_literals = _string_literals_with_lines(tree)

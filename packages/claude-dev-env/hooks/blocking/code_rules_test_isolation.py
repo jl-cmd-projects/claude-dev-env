@@ -27,6 +27,8 @@ from code_rules_probe_recording import (  # noqa: E402
     _function_uses_pytest_isolation_fixture,
 )
 from code_rules_shared import (  # noqa: E402
+    walk_python_tree,
+    parse_python_source,
     _build_parent_map,
     _function_definition_line_span,
     _scope_violations_to_changed_lines,
@@ -83,7 +85,7 @@ def _build_alias_canonicalization_map(syntax_tree: ast.Module) -> dict[str, str]
     """
     parent_by_child_id = _build_parent_map(syntax_tree)
     all_canonical_names_by_alias: dict[str, str] = {}
-    for each_node in ast.walk(syntax_tree):
+    for each_node in walk_python_tree(syntax_tree):
         if not isinstance(each_node, (ast.Import, ast.ImportFrom)):
             continue
         if _node_is_lexically_inside_function_or_class(each_node, parent_by_child_id):
@@ -306,7 +308,7 @@ def check_tests_use_isolated_filesystem_paths(
         return []
 
     try:
-        syntax_tree = ast.parse(content)
+        syntax_tree = parse_python_source(content)
     except SyntaxError:
         return []
 

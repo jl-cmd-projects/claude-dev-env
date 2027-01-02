@@ -1,6 +1,8 @@
 """Shared file classifiers, AST-walk helpers, and diff-scoping utilities for the code-rules checks."""
 
 import ast
+import contextlib
+import contextvars
 import difflib
 import os
 import tempfile
@@ -35,6 +37,117 @@ from hooks_constants.harness_scratchpad_constants import (
 from hooks_constants.unused_module_import_constants import (
     TYPE_CHECKING_IDENTIFIER,
 )
+
+_ParsedSourceSlot = list[object]
+_WalkCache = dict[int, tuple[ast.AST, tuple[ast.AST, ...]]]
+_ParseScopeState = tuple[dict[int, _ParsedSourceSlot], _WalkCache, _WalkCache]
+_PARSED_PYTHON_SCOPE: contextvars.ContextVar[_ParseScopeState | None] = (
+    contextvars.ContextVar("parsed_python_scope", default=None)
+)
+
+
+@contextlib.contextmanager
+def python_parse_scope(*all_sources: str) -> Iterator[None]:
+    """Share one parsed AST and node walk per source across checks in one pass.
+
+    Args:
+        *all_sources: Source strings eligible to reuse a single parsed AST.
+
+    Yields:
+        None while ``parse_python_source`` and ``walk_python_tree`` reuse cached
+        module ASTs and walks by object identity.
+    """
+    all_slots: dict[int, _ParsedSourceSlot] = {
+        id(each_source): [each_source, None, None] for each_source in all_sources
+    }
+    reset_token = _PARSED_PYTHON_SCOPE.set((all_slots, {}, {}))
+    try:
+        yield
+    finally:
+        _PARSED_PYTHON_SCOPE.reset(reset_token)
+
+
+def parse_python_source(source: str) -> ast.Module:
+    """Parse Python source once within an active ``python_parse_scope``.
+
+    Args:
+        source: Python source text to parse.
+
+    Returns:
+        The parsed module AST.
+
+    Raises:
+        SyntaxError: When *source* is not valid Python syntax.
+    """
+    active_scope = _PARSED_PYTHON_SCOPE.get()
+    if active_scope is None:
+        return ast.parse(source)
+    slot = active_scope[0].get(id(source))
+    if slot is None or slot[0] is not source:
+        return ast.parse(source)
+    cached_tree = slot[1]
+    if isinstance(cached_tree, ast.Module):
+        return cached_tree
+    cached_error = slot[2]
+    if isinstance(cached_error, SyntaxError):
+        raise cached_error
+    try:
+        parsed_tree = ast.parse(source)
+    except SyntaxError as error:
+        slot[2] = error
+        raise
+    slot[1] = parsed_tree
+    return parsed_tree
+
+
+def _append_child_field_value(
+    field_value: object, all_children: list[ast.AST]
+) -> None:
+    if isinstance(field_value, ast.AST):
+        all_children.append(field_value)
+        return
+    if not isinstance(field_value, list):
+        return
+    for each_item in field_value:
+        if isinstance(each_item, ast.AST):
+            all_children.append(each_item)
+
+
+def _direct_child_nodes(node: ast.AST) -> list[ast.AST]:
+    all_children: list[ast.AST] = []
+    for each_field_name in node._fields:
+        _append_child_field_value(getattr(node, each_field_name, None), all_children)
+    return all_children
+
+
+def _flat_ast_nodes(root: ast.AST) -> tuple[ast.AST, ...]:
+    all_nodes: list[ast.AST] = [root]
+    index = 0
+    while index < len(all_nodes):
+        all_nodes.extend(_direct_child_nodes(all_nodes[index]))
+        index += 1
+    return tuple(all_nodes)
+
+
+def walk_python_tree(node: ast.AST) -> tuple[ast.AST, ...]:
+    """Return every AST node under *node* in ``ast.walk`` breadth-first order.
+
+    Args:
+        node: Root AST node to traverse.
+
+    Returns:
+        All nodes in the subtree rooted at *node*, cached per module within an
+        active ``python_parse_scope``.
+    """
+    active_scope = _PARSED_PYTHON_SCOPE.get()
+    if active_scope is None or not isinstance(node, ast.Module):
+        return _flat_ast_nodes(node)
+    cached = active_scope[1].get(id(node))
+    if cached is not None and cached[0] is node:
+        return cached[1]
+    all_nodes = _flat_ast_nodes(node)
+    active_scope[1][id(node)] = (node, all_nodes)
+    return all_nodes
 
 
 def get_file_extension(file_path: str) -> str:
@@ -139,20 +252,38 @@ def _is_type_checking_guard(if_node: ast.If) -> bool:
     return isinstance(test_node, ast.Attribute) and test_node.attr == TYPE_CHECKING_IDENTIFIER
 
 
-def _walk_skipping_type_checking_blocks(node: ast.AST) -> "Iterator[ast.AST]":
-    for each_child in ast.iter_child_nodes(node):
+def _collect_nodes_skipping_type_checking_blocks(node: ast.AST) -> tuple[ast.AST, ...]:
+    all_nodes: list[ast.AST] = []
+    all_pending: list[ast.AST] = list(reversed(_direct_child_nodes(node)))
+    while all_pending:
+        each_child = all_pending.pop()
         if isinstance(each_child, ast.If) and _is_type_checking_guard(each_child):
             continue
-        yield each_child
-        yield from _walk_skipping_type_checking_blocks(each_child)
+        all_nodes.append(each_child)
+        all_pending.extend(reversed(_direct_child_nodes(each_child)))
+    return tuple(all_nodes)
+
+
+def _walk_skipping_type_checking_blocks(node: ast.AST) -> "Iterator[ast.AST]":
+    active_scope = _PARSED_PYTHON_SCOPE.get()
+    if active_scope is None or not isinstance(node, ast.Module):
+        return iter(_collect_nodes_skipping_type_checking_blocks(node))
+    cached = active_scope[2].get(id(node))
+    if cached is not None and cached[0] is node:
+        return iter(cached[1])
+    all_nodes = _collect_nodes_skipping_type_checking_blocks(node)
+    active_scope[2][id(node)] = (node, all_nodes)
+    return iter(all_nodes)
 
 
 def _walk_skipping_nested_functions(node: ast.AST) -> "Iterator[ast.AST]":
-    for each_child in ast.iter_child_nodes(node):
+    all_pending: list[ast.AST] = list(reversed(_direct_child_nodes(node)))
+    while all_pending:
+        each_child = all_pending.pop()
         if isinstance(each_child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue
         yield each_child
-        yield from _walk_skipping_nested_functions(each_child)
+        all_pending.extend(reversed(_direct_child_nodes(each_child)))
 
 
 def _walk_skipping_nested_function_defs(start_node: ast.AST) -> Iterator[ast.AST]:
@@ -589,11 +720,11 @@ def docstring_line_numbers(content: str) -> set[int]:
         The 1-indexed line numbers that fall inside a string-literal statement.
     """
     try:
-        parsed_tree = ast.parse(content)
+        parsed_tree = parse_python_source(content)
     except SyntaxError:
         return set()
     all_docstring_line_numbers: set[int] = set()
-    for each_node in ast.walk(parsed_tree):
+    for each_node in walk_python_tree(parsed_tree):
         if not (isinstance(each_node, ast.Expr) and _statement_is_docstring(each_node)):
             continue
         end_line_number = each_node.end_lineno
@@ -607,8 +738,8 @@ def docstring_line_numbers(content: str) -> set[int]:
 def _build_parent_map(module_tree: ast.Module) -> dict[int, ast.AST]:
     """Map child node id() to its parent node for ancestor walking."""
     parent_by_child_id: dict[int, ast.AST] = {}
-    for each_parent in ast.walk(module_tree):
-        for each_child in ast.iter_child_nodes(each_parent):
+    for each_parent in walk_python_tree(module_tree):
+        for each_child in _direct_child_nodes(each_parent):
             parent_by_child_id[id(each_child)] = each_parent
     return parent_by_child_id
 

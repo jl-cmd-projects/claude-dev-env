@@ -19,6 +19,8 @@ from code_rules_path_utils import (  # noqa: E402
     is_config_file,
 )
 from code_rules_shared import (  # noqa: E402
+    walk_python_tree,
+    parse_python_source,
     _extract_fstring_literal_parts,
     docstring_line_numbers,
     is_test_file,
@@ -171,7 +173,7 @@ def _named_number_binding_line_numbers(content: str) -> set[int] | None:
 
     all_outer_scope_names = _global_and_nonlocal_names(syntax_tree)
     statement_count_by_line = Counter(
-        each_node.lineno for each_node in ast.walk(syntax_tree) if isinstance(each_node, ast.stmt)
+        each_node.lineno for each_node in walk_python_tree(syntax_tree) if isinstance(each_node, ast.stmt)
     )
     return {
         each_node.lineno
@@ -187,7 +189,7 @@ def _global_and_nonlocal_names(syntax_tree: ast.AST) -> set[str]:
     """Return every name a ``global`` or ``nonlocal`` statement declares in the file."""
     return {
         each_name
-        for each_node in ast.walk(syntax_tree)
+        for each_node in walk_python_tree(syntax_tree)
         if isinstance(each_node, (ast.Global, ast.Nonlocal))
         for each_name in each_node.names
     }
@@ -386,7 +388,7 @@ def check_fstring_structural_literals(content: str, file_path: str) -> list[str]
         return []
 
     try:
-        syntax_tree = ast.parse(content)
+        syntax_tree = parse_python_source(content)
     except SyntaxError:
         return []
 
@@ -395,7 +397,7 @@ def check_fstring_structural_literals(content: str, file_path: str) -> list[str]
     non_magic_stripped_values = ALL_NON_MAGIC_FSTRING_STRIPPED_VALUES
 
     issues: list[str] = []
-    for each_node in ast.walk(syntax_tree):
+    for each_node in walk_python_tree(syntax_tree):
         if not isinstance(each_node, ast.JoinedStr):
             continue
         display_body, shape_body = _extract_fstring_literal_parts(each_node)

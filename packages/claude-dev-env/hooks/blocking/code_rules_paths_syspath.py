@@ -15,6 +15,8 @@ from code_rules_path_utils import (  # noqa: E402
     is_config_file,
 )
 from code_rules_shared import (  # noqa: E402
+    walk_python_tree,
+    parse_python_source,
     _build_parent_map,
     is_hook_infrastructure,
     is_migration_file,
@@ -57,12 +59,12 @@ def check_hardcoded_user_paths(content: str, file_path: str) -> list[str]:
     if is_hook_infrastructure(file_path):
         return []
     try:
-        tree = ast.parse(content)
+        tree = parse_python_source(content)
     except SyntaxError:
         return []
     docstring_node_ids = _collect_docstring_node_ids(tree)
     issues: list[str] = []
-    for each_node in ast.walk(tree):
+    for each_node in walk_python_tree(tree):
         if not isinstance(each_node, ast.Constant):
             continue
         if not isinstance(each_node.value, str):
@@ -164,12 +166,12 @@ def check_sys_path_insert_deduplication_guard(content: str, file_path: str) -> l
     if is_workflow_registry_file(file_path) or is_migration_file(file_path):
         return []
     try:
-        tree = ast.parse(content)
+        tree = parse_python_source(content)
     except SyntaxError:
         return []
     parent_by_node_id = _build_parent_map(tree)
     issues: list[str] = []
-    for each_node in ast.walk(tree):
+    for each_node in walk_python_tree(tree):
         if not isinstance(each_node, ast.Call):
             continue
         if not _is_sys_path_insert_call(each_node):

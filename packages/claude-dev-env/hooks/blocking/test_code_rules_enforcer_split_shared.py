@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import ast
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 _BLOCKING_DIRECTORY = str(Path(__file__).resolve().parent)
 _HOOKS_DIRECTORY = str(Path(__file__).resolve().parent.parent)
@@ -19,6 +22,9 @@ from code_rules_enforcer import (  # noqa: E402
 from code_rules_shared import (  # noqa: E402
     changed_line_numbers,
     docstring_line_numbers,
+    parse_python_source,
+    python_parse_scope,
+    walk_python_tree,
 )
 
 code_rules_enforcer = SimpleNamespace(
@@ -65,3 +71,34 @@ def test_readable_prior_yields_consistent_prior_and_reconstruction(tmp_path) -> 
     assert post_edit_content == "alpha = 1\nbeta = 3\n"
     changed = code_rules_enforcer.changed_line_numbers(prior_content, post_edit_content)
     assert changed == {2}
+
+
+def test_python_parse_scope_parses_once_matches_ast_walk_and_caches_syntax_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = "def compute(value: int) -> int:\n    return value + 1\n"
+    invalid_source = "def broken(:\n"
+    parse_calls = 0
+    original_parse = ast.parse
+
+    def counting_parse(text: str, *args: object, **kwargs: object) -> ast.Module:
+        nonlocal parse_calls
+        parse_calls += 1
+        return original_parse(text, *args, **kwargs)
+
+    monkeypatch.setattr(ast, "parse", counting_parse)
+    with python_parse_scope(source, invalid_source):
+        first_tree = parse_python_source(source)
+        second_tree = parse_python_source(source)
+        first_walk = walk_python_tree(first_tree)
+        second_walk = walk_python_tree(second_tree)
+        with pytest.raises(SyntaxError):
+            parse_python_source(invalid_source)
+        with pytest.raises(SyntaxError):
+            parse_python_source(invalid_source)
+
+    assert first_tree is second_tree
+    assert first_walk is second_walk
+    assert list(first_walk) == list(ast.walk(first_tree))
+    assert parse_calls == 2
+    assert parse_python_source(source) is not first_tree

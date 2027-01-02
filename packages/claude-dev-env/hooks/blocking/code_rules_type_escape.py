@@ -17,6 +17,8 @@ from code_rules_comments import (  # noqa: E402
     _comment_tokens,
 )
 from code_rules_shared import (  # noqa: E402
+    walk_python_tree,
+    parse_python_source,
     _collect_annotated_arguments,
     _walk_skipping_type_checking_blocks,
     is_hook_infrastructure,
@@ -56,7 +58,7 @@ def _annotation_uses_any(annotation_node: Optional[ast.expr]) -> bool:
 def _find_any_annotation_lines(source: str) -> list[int]:
     """Return line numbers of annotations that textually reference Any."""
     try:
-        parsed_tree = ast.parse(source)
+        parsed_tree = parse_python_source(source)
     except SyntaxError:
         return []
 
@@ -92,7 +94,7 @@ def _find_type_ignore_lines(source: str) -> list[int]:
 def _find_typing_any_imports(source: str) -> list[int]:
     """Return line numbers of `from typing import ... Any ...` statements."""
     try:
-        parsed_tree = ast.parse(source)
+        parsed_tree = parse_python_source(source)
     except SyntaxError:
         return []
 
@@ -112,7 +114,7 @@ def _find_typing_any_imports(source: str) -> list[int]:
 def _find_typing_wildcard_imports(source: str) -> list[int]:
     """Return line numbers of `from typing import *` statements."""
     try:
-        parsed_tree = ast.parse(source)
+        parsed_tree = parse_python_source(source)
     except SyntaxError:
         return []
 
@@ -132,7 +134,7 @@ def _find_typing_wildcard_imports(source: str) -> list[int]:
 def _collect_typing_cast_import_names(source: str) -> frozenset[str]:
     """Return the set of names bound to typing.cast via `from typing import cast`."""
     try:
-        parsed_tree = ast.parse(source)
+        parsed_tree = parse_python_source(source)
     except SyntaxError:
         return frozenset()
 
@@ -162,7 +164,7 @@ def _is_typing_cast_call(call_node: ast.Call, all_cast_import_names: frozenset[s
 def _find_cast_call_lines(source: str) -> list[int]:
     """Return line numbers of cast(...) calls (typing.cast or bare cast)."""
     try:
-        parsed_tree = ast.parse(source)
+        parsed_tree = parse_python_source(source)
     except SyntaxError:
         return []
 
@@ -206,7 +208,7 @@ def _comprehension_target_names(comprehension_node: ast.AST) -> set[str]:
     target_names: set[str] = set()
     generators = getattr(comprehension_node, "generators", [])
     for each_generator in generators:
-        for each_target in ast.walk(each_generator.target):
+        for each_target in walk_python_tree(each_generator.target):
             if isinstance(each_target, ast.Name):
                 target_names.add(each_target.id)
     return target_names
@@ -238,7 +240,7 @@ def _names_a_scope_rebinds(scope_node: ast.AST) -> frozenset[str]:
 def _parent_node_by_child(root_node: ast.AST) -> dict[int, ast.AST]:
     """Return a parent lookup keyed by each descendant node's identity."""
     parent_by_child_id: dict[int, ast.AST] = {}
-    for each_parent in ast.walk(root_node):
+    for each_parent in walk_python_tree(root_node):
         for each_child in ast.iter_child_nodes(each_parent):
             parent_by_child_id[id(each_child)] = each_parent
     return parent_by_child_id
@@ -391,7 +393,7 @@ def _rebind_chains_by_name(
     targets that resolve to the function's own scope are collected.
     """
     rebind_chains_by_name: dict[str, list[list[tuple[int, int]]]] = {}
-    for each_node in ast.walk(function_node):
+    for each_node in walk_python_tree(function_node):
         if not isinstance(each_node, ast.Name) or not isinstance(each_node.ctx, ast.Store):
             continue
         if each_node.id not in all_object_parameter_names:
@@ -412,7 +414,7 @@ def _capture_names_a_match_pattern_binds(pattern_node: ast.pattern) -> set[str]:
     the ``Store``-based collector never sees them.
     """
     bound_names: set[str] = set()
-    for each_descendant in ast.walk(pattern_node):
+    for each_descendant in walk_python_tree(pattern_node):
         if isinstance(each_descendant, (ast.MatchAs, ast.MatchStar)) and each_descendant.name is not None:
             bound_names.add(each_descendant.name)
         if isinstance(each_descendant, ast.MatchMapping) and each_descendant.rest is not None:
@@ -434,7 +436,7 @@ def _handler_and_case_binding_chains_by_name(
     that dominates only the reads inside its own handler or case body.
     """
     binding_chains_by_name: dict[str, list[list[tuple[int, int]]]] = {}
-    for each_node in ast.walk(function_node):
+    for each_node in walk_python_tree(function_node):
         if isinstance(each_node, ast.ExceptHandler) and each_node.name in all_object_parameter_names:
             body_header_chain = _body_block_header_chain(each_node.body, function_node, parent_by_child_id)
             if body_header_chain is not None:
@@ -486,7 +488,7 @@ def _isinstance_narrowing_chains_by_name(
     so a read there is not an unchecked ``object`` access.
     """
     narrowing_chains_by_name: dict[str, list[list[tuple[int, int]]]] = {}
-    for each_node in ast.walk(function_node):
+    for each_node in walk_python_tree(function_node):
         if not isinstance(each_node, ast.If):
             continue
         guard_test = each_node.test
@@ -552,7 +554,7 @@ def _parameter_names_dereferenced_while_live(
         function_node, parent_by_child_id, all_object_parameter_names
     )
     dereferenced_names: set[str] = set()
-    for each_node in ast.walk(function_node):
+    for each_node in walk_python_tree(function_node):
         if not isinstance(each_node, ast.Attribute) or not isinstance(each_node.value, ast.Name):
             continue
         base_name = each_node.value.id
@@ -592,7 +594,7 @@ def _find_object_annotated_parameter_lines(source: str) -> list[tuple[int, str]]
     there types the elements, while the binding is a concrete ``tuple``/``dict``.
     """
     try:
-        parsed_tree = ast.parse(source)
+        parsed_tree = parse_python_source(source)
     except SyntaxError:
         return []
 
@@ -676,7 +678,7 @@ def check_type_escape_hatches(
 def _annotation_node_references_any(annotation_node: ast.expr | None) -> bool:
     if annotation_node is None:
         return False
-    for each_descendant in ast.walk(annotation_node):
+    for each_descendant in walk_python_tree(annotation_node):
         if isinstance(each_descendant, ast.Name) and each_descendant.id == "Any":
             return True
         if isinstance(each_descendant, ast.Attribute) and each_descendant.attr == "Any":
@@ -754,7 +756,7 @@ def check_boundary_types(content: str, file_path: str) -> list[str]:
         return []
 
     try:
-        parsed_tree = ast.parse(content)
+        parsed_tree = parse_python_source(content)
     except SyntaxError:
         return []
 

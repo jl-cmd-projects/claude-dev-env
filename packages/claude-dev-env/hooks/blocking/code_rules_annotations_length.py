@@ -12,6 +12,8 @@ if _hooks_directory not in sys.path:
     sys.path.insert(0, _hooks_directory)
 
 from code_rules_shared import (  # noqa: E402
+    walk_python_tree,
+    parse_python_source,
     _collect_annotated_arguments,
     _collect_fixture_injection_arguments,
     _definition_docstring_line_span,
@@ -39,11 +41,11 @@ def check_parameter_annotations(content: str, file_path: str) -> list[str]:
     if is_workflow_registry_file(file_path) or is_migration_file(file_path):
         return []
     try:
-        tree = ast.parse(content)
+        tree = parse_python_source(content)
     except SyntaxError:
         return []
     issues: list[str] = []
-    for each_node in ast.walk(tree):
+    for each_node in walk_python_tree(tree):
         if not isinstance(each_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         for each_arg in _collect_annotated_arguments(each_node):
@@ -203,7 +205,7 @@ def check_known_pytest_fixture_annotations(content: str, file_path: str) -> list
     if is_workflow_registry_file(file_path) or is_migration_file(file_path):
         return []
     try:
-        tree = ast.parse(content)
+        tree = parse_python_source(content)
     except SyntaxError:
         return []
     issues: list[str] = []
@@ -253,7 +255,7 @@ def _names_referenced_in_subtree(node: ast.AST) -> set[str]:
         least once within the subtree.
     """
     referenced_names: set[str] = set()
-    for each_descendant in ast.walk(node):
+    for each_descendant in walk_python_tree(node):
         if isinstance(each_descendant, ast.Name) and isinstance(
             each_descendant.ctx, (ast.Load, ast.Del)
         ):
@@ -364,7 +366,7 @@ def check_unused_known_pytest_fixture_parameters(
     if is_workflow_registry_file(file_path) or is_migration_file(file_path):
         return []
     try:
-        tree = ast.parse(content)
+        tree = parse_python_source(content)
     except SyntaxError:
         return []
     issues: list[str] = []
@@ -419,7 +421,7 @@ def check_return_annotations(
     if is_workflow_registry_file(file_path) or is_migration_file(file_path):
         return []
     try:
-        tree = ast.parse(content)
+        tree = parse_python_source(content)
     except SyntaxError:
         return []
     if is_test_file(file_path):
@@ -431,7 +433,7 @@ def check_return_annotations(
     else:
         candidate_functions = [
             each_node
-            for each_node in ast.walk(tree)
+            for each_node in walk_python_tree(tree)
             if isinstance(each_node, (ast.FunctionDef, ast.AsyncFunctionDef))
         ]
     all_violations_in_source_order: list[tuple[range, str]] = []
@@ -514,12 +516,12 @@ def check_function_length(
         return []
 
     try:
-        parsed_tree = ast.parse(content)
+        parsed_tree = parse_python_source(content)
     except SyntaxError:
         return []
 
     all_violations_in_walk_order: list[tuple[range, str]] = []
-    for each_node in ast.walk(parsed_tree):
+    for each_node in walk_python_tree(parsed_tree):
         if not isinstance(each_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         line_span = _function_definition_line_span(each_node)
@@ -527,7 +529,7 @@ def check_function_length(
             continue
         docstring_line_total = sum(
             _definition_docstring_line_span(each_definition)
-            for each_definition in ast.walk(each_node)
+            for each_definition in walk_python_tree(each_node)
             if isinstance(
                 each_definition, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
             )

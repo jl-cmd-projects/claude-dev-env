@@ -53,7 +53,6 @@ folders; within one skill the blocking check above already covers the copy.
 import ast
 import contextlib
 import contextvars
-import copy
 import sys
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -67,6 +66,8 @@ if _hooks_directory not in sys.path:
     sys.path.insert(0, _hooks_directory)
 
 from code_rules_shared import (  # noqa: E402
+    walk_python_tree,
+    parse_python_source,
     _scope_violations_to_changed_lines,
     is_test_file,
 )
@@ -241,6 +242,16 @@ _BATCH_SIBLING_SIGNATURES: contextvars.ContextVar[
 ] = contextvars.ContextVar("batch_sibling_signatures", default=None)
 
 
+def _has_top_level_def(source: str) -> bool:
+    padded_source = "\n" + source
+    return (
+        "\ndef " in padded_source
+        or "\nasync def " in padded_source
+        or "\ndef\t" in padded_source
+        or "\nasync\t" in padded_source
+    )
+
+
 def _directory_signature_entries(
     directory: Path,
     excluded_file_name: str = "",
@@ -255,8 +266,12 @@ def _directory_signature_entries(
             continue
         try:
             sibling_source = each_entry.read_text(encoding="utf-8")
-            sibling_tree = ast.parse(sibling_source)
+            sibling_tree = (
+                ast.parse(sibling_source) if _has_top_level_def(sibling_source) else None
+            )
         except (OSError, UnicodeDecodeError, SyntaxError):
+            continue
+        if sibling_tree is None:
             continue
         all_pairs = tuple(
             (each_signature, f"{each_entry.name}::{each_name}")
@@ -394,7 +409,7 @@ def check_duplicate_function_body_across_files(
     if is_test_file(file_path):
         return []
     try:
-        written_tree = ast.parse(content)
+        written_tree = parse_python_source(content)
     except SyntaxError:
         return []
     written_signature_spans = _top_level_function_signature_spans(written_tree)
@@ -421,30 +436,34 @@ def check_duplicate_function_body_across_files(
     )
 
 
-class _StringConstantCanonicalizer(ast.NodeTransformer):
-    """Rewrite every string-literal constant to one placeholder.
+_MISSING_AST_FIELD = object()
 
-    Two copied blocks most often differ only in a message string — a logging or
-    error suffix the author tweaked while leaving the call, selector, and control
-    structure identical. Canonicalizing string constants before dumping lets such
-    blocks collide while a different call target, selector, or numeric constant
-    still keeps two blocks distinct. Non-string constants (numbers, ``None``,
-    booleans) are left untouched so a genuine value difference stays visible.
-    """
 
-    def visit_Constant(self, node: ast.Constant) -> ast.Constant:
-        """Replace a string-valued constant with a fixed placeholder string.
+def _dump_ast_node(node: ast.AST) -> str:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return "Constant('')"
+    cls = type(node)
+    all_parts: list[str] = []
+    is_keyword_mode = False
+    for each_field_name in node._fields:
+        field_value = getattr(node, each_field_name, _MISSING_AST_FIELD)
+        if field_value is _MISSING_AST_FIELD or (
+            field_value is None
+            and getattr(cls, each_field_name, _MISSING_AST_FIELD) is None
+        ):
+            is_keyword_mode = True
+            continue
+        rendered = _dump_canonical_ast(field_value)
+        all_parts.append(f"{each_field_name}={rendered}" if is_keyword_mode else rendered)
+    return f"{cls.__name__}({', '.join(all_parts)})"
 
-        Args:
-            node: The constant node under transformation.
 
-        Returns:
-            A placeholder constant for a string value, or the node unchanged for
-            any non-string constant.
-        """
-        if isinstance(node.value, str):
-            return ast.copy_location(ast.Constant(value=""), node)
-        return node
+def _dump_canonical_ast(value: object) -> str:
+    if isinstance(value, ast.AST):
+        return _dump_ast_node(value)
+    if isinstance(value, list):
+        return f"[{', '.join(_dump_canonical_ast(each) for each in value)}]"
+    return repr(value)
 
 
 def _normalized_statement_dump(statement: ast.stmt) -> str:
@@ -453,8 +472,8 @@ def _normalized_statement_dump(statement: ast.stmt) -> str:
     Canonicalizes every string-literal constant to one placeholder before
     dumping, so two statements that differ only in a message string still produce
     the same dump. The call structure, selectors, exception handlers, and numeric
-    constants are preserved, so a genuine logic difference still keeps two
-    statements distinct.
+    constants are preserved, so a logic difference still keeps two statements
+    distinct.
 
     Args:
         statement: The statement node to fingerprint.
@@ -463,10 +482,7 @@ def _normalized_statement_dump(statement: ast.stmt) -> str:
         The annotate-fields-suppressed AST dump of the statement after string
         constants are canonicalized.
     """
-    canonical_statement = _StringConstantCanonicalizer().visit(
-        copy.deepcopy(statement)
-    )
-    return ast.dump(canonical_statement, annotate_fields=False)
+    return _dump_canonical_ast(statement)
 
 
 def _memoized_statement_dump(
@@ -518,7 +534,7 @@ def _statement_blocks_in_function(
         A list of statement lists, one per reachable block in the function.
     """
     all_blocks: list[list[ast.stmt]] = []
-    for each_node in ast.walk(function_node):
+    for each_node in walk_python_tree(function_node):
         for each_field_name in ("body", "orelse", "finalbody"):
             block = getattr(each_node, each_field_name, None)
             if isinstance(block, list) and block and isinstance(block[0], ast.stmt):
@@ -552,7 +568,7 @@ def _total_reachable_statement_count(
         function_node.body
     )
     total_statement_count = sum(
-        1 for each_node in ast.walk(function_node) if isinstance(each_node, ast.stmt)
+        1 for each_node in walk_python_tree(function_node) if isinstance(each_node, ast.stmt)
     )
     if has_leading_docstring:
         return total_statement_count - 1
@@ -658,7 +674,7 @@ def check_same_file_inline_duplicate_body(
     if is_test_file(file_path):
         return []
     try:
-        tree = ast.parse(content)
+        tree = parse_python_source(content)
     except SyntaxError:
         return []
     all_top_level_functions = [
@@ -1012,7 +1028,7 @@ def advise_cross_skill_duplicate_helper(content: str, file_path: str) -> None:
     if scripts_root is None:
         return
     try:
-        written_tree = ast.parse(content)
+        written_tree = parse_python_source(content)
     except SyntaxError:
         return
     written_signatures = _top_level_function_signatures(written_tree)

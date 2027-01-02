@@ -22,6 +22,8 @@ if _hooks_directory not in sys.path:
     sys.path.insert(0, _hooks_directory)
 
 from code_rules_shared import (  # noqa: E402
+    walk_python_tree,
+    parse_python_source,
     _scope_violations_to_changed_lines,
     is_test_file,
 )
@@ -69,7 +71,7 @@ def _unanchored_command_literals(
         ``(line_range, message)`` pairs in source order.
     """
     all_violations: list[tuple[range, str]] = []
-    for each_node in ast.walk(parsed_tree):
+    for each_node in walk_python_tree(parsed_tree):
         if not isinstance(each_node, ast.Constant) or not isinstance(
             each_node.value, str
         ):
@@ -126,7 +128,7 @@ def check_unanchored_command_dispatch(
     if FIRST_TOKEN_TOKENIZATION_PATTERN.search(content) is not None:
         return []
     try:
-        parsed_tree = ast.parse(content)
+        parsed_tree = parse_python_source(content)
     except SyntaxError:
         return []
     all_violations_in_source_order = _unanchored_command_literals(parsed_tree)

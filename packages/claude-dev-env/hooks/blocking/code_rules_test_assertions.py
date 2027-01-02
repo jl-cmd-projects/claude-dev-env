@@ -46,6 +46,8 @@ if _HOOKS_DIRECTORY not in sys.path:
     sys.path.insert(0, _HOOKS_DIRECTORY)
 
 from code_rules_shared import (  # noqa: E402
+    walk_python_tree,
+    parse_python_source,
     is_test_file,
 )
 
@@ -81,12 +83,12 @@ def check_skip_decorators_in_tests(content: str, file_path: str) -> list[str]:
         return []
 
     try:
-        syntax_tree = ast.parse(content)
+        syntax_tree = parse_python_source(content)
     except SyntaxError:
         return []
 
     issues: list[str] = []
-    for each_node in ast.walk(syntax_tree):
+    for each_node in walk_python_tree(syntax_tree):
         if not isinstance(each_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         if not each_node.name.startswith("test"):
@@ -185,12 +187,12 @@ def check_existence_check_tests(content: str, file_path: str) -> list[str]:
         return []
 
     try:
-        syntax_tree = ast.parse(content)
+        syntax_tree = parse_python_source(content)
     except SyntaxError:
         return []
 
     issues: list[str] = []
-    for each_node in ast.walk(syntax_tree):
+    for each_node in walk_python_tree(syntax_tree):
         if not isinstance(each_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         if not each_node.name.startswith("test"):
@@ -241,12 +243,12 @@ def check_constant_equality_tests(content: str, file_path: str) -> list[str]:
         return []
 
     try:
-        syntax_tree = ast.parse(content)
+        syntax_tree = parse_python_source(content)
     except SyntaxError:
         return []
 
     issues: list[str] = []
-    for each_node in ast.walk(syntax_tree):
+    for each_node in walk_python_tree(syntax_tree):
         if not isinstance(each_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         if not each_node.name.startswith("test"):
@@ -301,7 +303,7 @@ def _body_calls_attribute(
     function_node: ast.FunctionDef | ast.AsyncFunctionDef, attribute_name: str
 ) -> bool:
     """Return True when the function body calls a method with the given attribute name."""
-    for each_node in ast.walk(function_node):
+    for each_node in walk_python_tree(function_node):
         if not isinstance(each_node, ast.Call):
             continue
         callee = each_node.func
@@ -327,7 +329,7 @@ def _body_arranges_temp_existence(
         True when the body references ``monkeypatch`` or calls a file-creation or
         existence method that establishes the temp file before the cleanup runs.
     """
-    for each_node in ast.walk(function_node):
+    for each_node in walk_python_tree(function_node):
         if isinstance(each_node, ast.Name) and each_node.id == "monkeypatch":
             return True
         if not isinstance(each_node, ast.Call):
@@ -360,12 +362,12 @@ def check_vacuous_cleanup_assertion_tests(content: str, file_path: str) -> list[
     if not is_test_file(file_path):
         return []
     try:
-        syntax_tree = ast.parse(content)
+        syntax_tree = parse_python_source(content)
     except SyntaxError:
         return []
 
     issues: list[str] = []
-    for each_node in ast.walk(syntax_tree):
+    for each_node in walk_python_tree(syntax_tree):
         if not isinstance(each_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         if not each_node.name.startswith("test"):
@@ -431,7 +433,7 @@ def _is_monkeypatch_setattr(call_node: ast.Call) -> bool:
 def _flags_patched_in_test(function_node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
     """Return the set of UPPER_SNAKE flag symbols a test patches via monkeypatch.setattr."""
     patched_flags: set[str] = set()
-    for each_node in ast.walk(function_node):
+    for each_node in walk_python_tree(function_node):
         if not isinstance(each_node, ast.Call):
             continue
         if not _is_monkeypatch_setattr(each_node) or not each_node.args:
@@ -470,13 +472,13 @@ def check_flag_gated_scenario_test_naming(content: str, file_path: str) -> None:
         return
 
     try:
-        syntax_tree = ast.parse(content)
+        syntax_tree = parse_python_source(content)
     except SyntaxError:
         return
 
     test_functions = [
         each_node
-        for each_node in ast.walk(syntax_tree)
+        for each_node in walk_python_tree(syntax_tree)
         if isinstance(each_node, (ast.FunctionDef, ast.AsyncFunctionDef))
         and each_node.name.startswith("test")
     ]
@@ -515,7 +517,7 @@ def check_flag_gated_scenario_test_naming(content: str, file_path: str) -> None:
 def _called_function_names(function_node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
     """Return the bare names of every function the test body calls."""
     called_names: set[str] = set()
-    for each_node in ast.walk(function_node):
+    for each_node in walk_python_tree(function_node):
         if not isinstance(each_node, ast.Call):
             continue
         callee = each_node.func
@@ -534,7 +536,7 @@ def _module_known_callable_names(syntax_tree: ast.Module) -> set[str]:
     exist in the file, used to confirm the embedded name is absent.
     """
     known_names: set[str] = set()
-    for each_node in ast.walk(syntax_tree):
+    for each_node in walk_python_tree(syntax_tree):
         if isinstance(each_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             known_names.add(each_node.name)
         elif isinstance(each_node, ast.ImportFrom):
@@ -628,13 +630,13 @@ def check_stale_test_name_target(content: str, file_path: str) -> list[str]:
     if not is_test_file(file_path):
         return []
     try:
-        syntax_tree = ast.parse(content)
+        syntax_tree = parse_python_source(content)
     except SyntaxError:
         return []
 
     known_names = _module_known_callable_names(syntax_tree)
     issues: list[str] = []
-    for each_node in ast.walk(syntax_tree):
+    for each_node in walk_python_tree(syntax_tree):
         if not isinstance(each_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         if not each_node.name.startswith("test"):

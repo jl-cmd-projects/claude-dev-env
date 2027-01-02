@@ -15,6 +15,8 @@ from code_rules_path_utils import (  # noqa: E402
     is_config_file,
 )
 from code_rules_shared import (  # noqa: E402
+    walk_python_tree,
+    parse_python_source,
     _scope_violations_to_changed_lines,
     is_hook_infrastructure,
     is_test_file,
@@ -99,12 +101,12 @@ def _collect_boolean_assignments(tree: ast.Module) -> list[tuple[str, int, bool]
     upper_snake_scope_ids: set[int] = set()
     for each_statement in tree.body:
         upper_snake_scope_ids.add(id(each_statement))
-    for each_node in ast.walk(tree):
+    for each_node in walk_python_tree(tree):
         if isinstance(each_node, ast.ClassDef):
             for each_class_statement in each_node.body:
                 upper_snake_scope_ids.add(id(each_class_statement))
     collected: list[tuple[str, int, bool]] = []
-    for each_node in ast.walk(tree):
+    for each_node in walk_python_tree(tree):
         names: list[str] = []
         line_number = 0
         if isinstance(each_node, ast.Assign):
@@ -171,7 +173,7 @@ def _collect_bool_parameter_names(tree: ast.Module) -> list[tuple[str, int]]:
         Each boolean parameter as a (name, line_number) pair.
     """
     bool_parameters: list[tuple[str, int]] = []
-    for each_node in ast.walk(tree):
+    for each_node in walk_python_tree(tree):
         if isinstance(each_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             bool_parameters.extend(_bool_parameters_for_function(each_node))
     return bool_parameters
@@ -216,7 +218,7 @@ def check_boolean_naming(
     if is_workflow_registry_file(file_path):
         return []
     try:
-        tree = ast.parse(content)
+        tree = parse_python_source(content)
     except SyntaxError as parse_error:
         print(
             f"[CODE_RULES advisory] {file_path}: boolean-naming check skipped - "

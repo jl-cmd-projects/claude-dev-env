@@ -13,6 +13,8 @@ if _hooks_directory not in sys.path:
     sys.path.insert(0, _hooks_directory)
 
 from code_rules_shared import (  # noqa: E402
+    walk_python_tree,
+    parse_python_source,
     is_hook_infrastructure,
     is_test_file,
 )
@@ -118,11 +120,11 @@ def _boundary_guarded_raise_lines(tree: ast.Module) -> set[int]:
         name a blast-radius-declaring type.
     """
     all_guarded: set[int] = set()
-    for each_node in ast.walk(tree):
+    for each_node in walk_python_tree(tree):
         if not isinstance(each_node, ast.Try):
             continue
         for each_body_node in each_node.body:
-            for each_inner in ast.walk(each_body_node):
+            for each_inner in walk_python_tree(each_body_node):
                 if isinstance(each_inner, ast.Raise) and any(
                     _handler_matches_raise(each_handler, _raised_type_name(each_inner))
                     for each_handler in each_node.handlers
@@ -145,7 +147,7 @@ def _per_item_raise_nodes(tree: ast.Module) -> list[ast.Raise]:
         Every raise statement found under a for or while loop body.
     """
     all_raises: list[ast.Raise] = []
-    for each_node in ast.walk(tree):
+    for each_node in walk_python_tree(tree):
         if not isinstance(each_node, (ast.For, ast.AsyncFor, ast.While)):
             continue
         for each_inner in _walk_loop_body(each_node):
@@ -174,7 +176,7 @@ def check_blast_radius_declared(content: str, file_path: str) -> list[str]:
         return []
 
     try:
-        parsed_tree = ast.parse(content)
+        parsed_tree = parse_python_source(content)
     except SyntaxError:
         return []
 

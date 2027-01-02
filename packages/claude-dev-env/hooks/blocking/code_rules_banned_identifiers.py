@@ -17,6 +17,8 @@ from code_rules_path_utils import (  # noqa: E402
     is_config_file,
 )
 from code_rules_shared import (  # noqa: E402
+    walk_python_tree,
+    parse_python_source,
     _collect_annotated_arguments,
     _collect_target_names,
     _scope_violations_to_changed_lines,
@@ -158,13 +160,13 @@ def check_banned_identifiers(
         return []
 
     try:
-        parsed_tree = ast.parse(content)
+        parsed_tree = parse_python_source(content)
     except SyntaxError:
         print(f"{file_path}: {BANNED_IDENTIFIER_SKIP_ADVISORY}", file=sys.stderr)
         return []
 
     banned_name_nodes: list[ast.Name] = []
-    for each_node in ast.walk(parsed_tree):
+    for each_node in walk_python_tree(parsed_tree):
         banned_name_nodes.extend(_collect_banned_names_from_node(each_node))
 
     banned_name_nodes.sort(key=lambda each_name: (each_name.lineno, each_name.col_offset))
@@ -256,7 +258,7 @@ def _collect_annotated_public_definition_lines(
 
     return frozenset(
         each_node.lineno
-        for each_node in ast.walk(parsed_tree)
+        for each_node in walk_python_tree(parsed_tree)
         if isinstance(each_node, (ast.FunctionDef, ast.AsyncFunctionDef))
         and not each_node.name.startswith("_")
         and each_node.lineno in all_annotation_lines
@@ -298,7 +300,7 @@ def _collect_banned_noun_word_bindings(
         seen_keys.add(key)
         flagged_bindings.append((name, lineno, col_offset, banned_word))
 
-    for each_node in ast.walk(parsed_tree):
+    for each_node in walk_python_tree(parsed_tree):
         if isinstance(each_node, ast.Assign):
             for each_target in each_node.targets:
                 for each_name_node in _collect_target_names(each_target):
@@ -413,7 +415,7 @@ def check_banned_noun_word_boundary(
         return []
 
     try:
-        parsed_tree = ast.parse(content)
+        parsed_tree = parse_python_source(content)
     except SyntaxError:
         return []
 
@@ -453,7 +455,7 @@ def check_banned_prefixes(content: str, file_path: str) -> list[str]:
         return []
 
     try:
-        parsed_tree = ast.parse(content)
+        parsed_tree = parse_python_source(content)
     except SyntaxError:
         return []
 
