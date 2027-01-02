@@ -230,7 +230,24 @@ ALL_UNCALLED_EXEMPT_FILE_NAMES = frozenset({"__init__.py", "conftest.py"})
 ALL_PAIRING_EXEMPT_FILE_NAMES = frozenset({"conftest.py"})
 CALLER_NAME_PATTERN_TEMPLATE = r"(?<![\w-]){name}(?![\w-])"
 
-CONTEXT_BUDGET_RULE_ID = "context-budget"
+OUTSIDE_CALLERS_RULE_ID = "outside-callers"
+OUTSIDE_CALLERS_PACKAGE_PATH = "packages/claude-dev-env"
+OUTSIDE_CALLERS_LIST_PATH = f"{OUTSIDE_CALLERS_PACKAGE_PATH}/scripts/outside-callers.json"
+OUTSIDE_CALLERS_FILES_KEY = "files"
+OUTSIDE_CALLERS_FILE_GONE_REASON = "is deleted or moved"
+OUTSIDE_CALLERS_MESSAGE = (
+    "{name} {reason}, and code outside this repository uses this file. Keep the"
+    " old form working beside the new one. To retire it, move its callers, then"
+    f" edit {OUTSIDE_CALLERS_LIST_PATH} in a change of its own that merges first."
+)
+CONSTRUCTOR_NAME = "__init__"
+STAR_IMPORT_NAME = "*"
+STATIC_METHOD_DECORATOR = "staticmethod"
+ALL_RECORD_MARKERS = frozenset({"dataclass", "NamedTuple"})
+ADD_ARGUMENT_METHOD = "add_argument"
+REQUIRED_KEYWORD = "required"
+
+CONTEXT_BUDGET_RULE_ID ="context-budget"
 CONTEXT_BUDGET_POLICY_RULE_ID = "context-budget-policy"
 CONTEXT_BUDGET_POLICY_REMOVAL_RULE_ID = "context-budget-policy-removal"
 CONTEXT_BUDGET_POLICY_PATH = ".claude/context-budget.json"
