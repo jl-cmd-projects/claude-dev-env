@@ -3758,7 +3758,7 @@ for (const [caseName, extraArguments, environmentOverrides] of [
     });
 }
 
-test('a full install adds the session strip from this repository marketplace', t => {
+test('a full install adds the session strip and the standing rules from this repository marketplace', t => {
     const sandbox = pstackPluginSandbox(t);
 
     const installerOutput = runPstackInstaller(sandbox.homeDirectory, ['--no-pstack'], {
@@ -3769,8 +3769,10 @@ test('a full install adds the session strip from this repository marketplace', t
     assert.deepEqual(sandbox.recordedCommands(), [
         'claude plugin marketplace add jl-cmd-projects/claude-dev-env',
         'claude plugin install session-strip@claude-dev-env --scope user',
+        'claude plugin install standing-rules@claude-dev-env --scope user',
     ]);
     assert.match(installerOutput, /Session-strip \(claude\): installed/);
+    assert.match(installerOutput, /Standing-rules \(claude\): installed/);
 });
 
 test('should install security-guidance from the official marketplace on a full install', t => {

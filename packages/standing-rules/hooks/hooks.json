@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -e \"$HOME/.agents/AGENTS.md\" ] || cat \"${CLAUDE_PLUGIN_ROOT}/principles.md\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "mcp__hearthbot__ask_decision|mcp__hearthbot__edit_message|mcp__hearthbot__post_message|mcp__hearthbot__reply|mcp__hearthbot__request_decision|mcp__hearthbot__this_task|mcp__hearthbot__update_message",
+        "hooks": [
+          {
+            "type": "prompt",
+            "prompt": "An agent is about to send this to its user: $ARGUMENTS\n\nBlock it when it does one of these:\n1. Asks for a yes, a choice or a step the agent can take and undo itself, such as pushing, merging its own pull request, running a test, or a step the repository's own process requires. A limit such as one branch is no reason to ask.\n2. Offers to waive, skip or override a check, or to work around a fault, when the cause is known and can be fixed.\n3. Answers a correction with an apology or a promise to do better, without naming what it fixed or is fixing in the system.\n\nLet everything else through: a report, and an ask for something only the user has, a step that cannot be undone, a message to other people, a new charge, a review the repository requires, a step a tool refused, or what the user wants built.\n\nWhen you block, give one sentence that names the ask and says to do the step or the fix now and post what was done, or to drop an offer of extra work.",
+            "timeout": 30,
+            "continueOnBlock": true,
+            "statusMessage": "standing-rules: checking the message needs the user"
+          }
+        ]
+      }
+    ]
+  }
+}
