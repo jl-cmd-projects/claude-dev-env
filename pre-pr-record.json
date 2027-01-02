@@ -1,0 +1,30 @@
+{
+  "base_commit": "1575b02c64e281a53d90d661193b42fe1fa10016",
+  "delta_from_tree": null,
+  "excluded_directories": [
+    ".git"
+  ],
+  "finished_at": "2027-01-02T13:09:16.051257+00:00",
+  "model": "session",
+  "passes": [
+    {
+      "command": "/simplify origin/main",
+      "served_models": [
+        "claude-sonnet-5-6"
+      ],
+      "token_count_by_kind": {},
+      "wall_seconds": 0.0
+    },
+    {
+      "command": "/code-review high --max-findings all origin/main",
+      "served_models": [
+        "claude-sonnet-5-6"
+      ],
+      "token_count_by_kind": {},
+      "wall_seconds": 0.0
+    }
+  ],
+  "refused_read_calls": 0,
+  "review_scope": "source_tree",
+  "tree": "9abeb0ed2b540483c1fec27d2ba8293bccc3bbab"
+}
