@@ -89,12 +89,7 @@ def test_should_send_prompt_and_flags_to_broker(
         "claude", "-p", "--output-format", "json", "--permission-mode", "plan", "--model", "sonnet",
         "--effort", "low",
     ]
-    principles_text = (
-        Path(__file__).resolve().parent.parent / "_shared" / "prompt-principles" / "principles.md"
-    ).read_text(encoding="utf-8").strip()
-    stdin_text = str(captured["stdin_text"])
-    assert stdin_text.startswith("standalone brief")
-    assert principles_text in stdin_text
+    assert str(captured["stdin_text"]) == worker.ensure_principles("standalone brief")
     assert captured["cwd"] == tmp_path
     assert captured["timeout_seconds"] == 3600
 

@@ -303,24 +303,16 @@ def findings(
     return all_reported
 
 
-def _with_principles(body_text: str) -> str:
-    if has_principles(body_text):
-        return body_text
-    cleaned_body = strip_principles(body_text)
-    return insert_appendix(cleaned_body, load_principles())
-
-
 def build_packet(
     handoff_text: str,
     all_local_roots: Sequence[Path],
     home: Path,
 ) -> str:
-    """Return the handoff carrying current working principles and every named local file.
+    """Return the handoff with every local file it names carried in full.
 
     Any earlier ``Full contents of files referred to`` section is dropped and
-    written again from the files as they are now. The working principles block
-    and any carried-file section go just before the ``Full detail`` fold closes,
-    or at the end when the text has no fold.
+    written again from the files as they are now. The section goes just before the
+    ``Full detail`` fold closes, or at the end when the text has no fold.
 
     Args:
         handoff_text: The drafted handoff.
@@ -340,12 +332,13 @@ def build_packet(
     all_entries = _entries(all_local_files, all_refusals)
     if all_refusals:
         raise PacketRefusal(all_refusals)
-    body_with_principles = _with_principles(body_text)
+    if not has_principles(body_text):
+        body_text = insert_appendix(strip_principles(body_text), load_principles())
     if not all_entries:
-        return body_with_principles
+        return body_text
     appendix_text = NEWLINE.join((APPENDIX_HEADING, "", PARAGRAPH_BREAK.join(all_entries)))
     _require_packet_size(appendix_text)
-    return insert_appendix(body_with_principles, appendix_text)
+    return insert_appendix(body_text, appendix_text)
 
 
 def _entries(all_local_files: Sequence[LocalFile], all_refusals: list[Finding]) -> list[str]:

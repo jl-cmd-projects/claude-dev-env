@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""Load, inject, and verify the single-source working principles block.
-
-Every prompt generator reads ``principles.md`` beside this module so generated
-prompts, handoffs, and worker briefs carry the standing principles from one
-authoritative file with zero copied text.
-
-::
-
-    load_principles()             -> "## Working principles\\n\\n- **Hot paths:** ..."
-    ensure_principles("Goal: X")  -> "Goal: X\\n\\n## Working principles\\n\\n..."
-    has_principles(built_text)    -> True
-"""
+"""Load, inject, and verify the single-source working principles block."""
 
 from __future__ import annotations
 
@@ -19,193 +8,120 @@ import os
 import re
 import sys
 from collections.abc import Sequence
+from functools import lru_cache
 from pathlib import Path
 
-_MODULE_DIR = str(Path(__file__).resolve().parent)
-if _MODULE_DIR not in sys.path:
-    sys.path.insert(0, _MODULE_DIR)
-
-from prompt_principles_constants.config.constants import (
-    ALL_SHARED_RELATIVE_PARTS,
-    BULLET_PREFIX,
-    CLAUDE_CONFIG_DIR_ENV,
-    CLAUDE_DEV_ENV_ROOT_ENV,
-    DEFAULT_CLAUDE_DIR_NAME,
-    FAILURE_EXIT_CODE,
-    MISSING_PRINCIPLES_MESSAGE,
-    NEWLINE,
-    PARAGRAPH_BREAK,
-    PRINCIPLES_FILENAME,
-    PRINCIPLES_HEADING,
-    PRINCIPLES_SECTION_PATTERN,
-    SUCCESS_EXIT_CODE,
-    UTF8_ENCODING,
-    WHITESPACE_PATTERN,
+_PRINCIPLES_FILENAME = "principles.md"
+_UTF8 = "utf-8"
+_BULLET_PREFIX = "- "
+_SECTION_PATTERN = re.compile(
+    r"(?:^|\n)#{1,6}[ \t]+working principles[ \t]*\n"
+    r"(?:(?!^#{1,6}[ \t]+\S|^[ \t]*</details>).)*(?:\n|$)",
+    re.IGNORECASE | re.MULTILINE | re.DOTALL,
 )
 
 
-def _candidate_paths() -> list[Path]:
-    all_candidates: list[Path] = [Path(__file__).resolve().parent / PRINCIPLES_FILENAME]
-    env_dev_root = os.environ.get(CLAUDE_DEV_ENV_ROOT_ENV, "").strip()
-    if env_dev_root:
-        all_candidates.append(Path(env_dev_root).joinpath(*ALL_SHARED_RELATIVE_PARTS, PRINCIPLES_FILENAME))
-    env_config_dir = os.environ.get(CLAUDE_CONFIG_DIR_ENV, "").strip()
-    if env_config_dir:
-        all_candidates.append(Path(env_config_dir).joinpath(*ALL_SHARED_RELATIVE_PARTS, PRINCIPLES_FILENAME))
-    all_candidates.append(
-        Path.home().joinpath(DEFAULT_CLAUDE_DIR_NAME, *ALL_SHARED_RELATIVE_PARTS, PRINCIPLES_FILENAME)
+def _principles_path() -> Path:
+    all_roots = [
+        Path(__file__).resolve().parent,
+        *(
+            Path(os.environ[each_key].strip()) / "_shared" / "prompt-principles"
+            for each_key in ("CLAUDE_DEV_ENV_ROOT", "CLAUDE_CONFIG_DIR")
+            if os.environ.get(each_key, "").strip()
+        ),
+        Path.home() / ".claude" / "_shared" / "prompt-principles",
+    ]
+    for each_root in all_roots:
+        candidate = each_root / _PRINCIPLES_FILENAME
+        if candidate.is_file():
+            return candidate
+    raise FileNotFoundError(f"Could not locate {_PRINCIPLES_FILENAME} under _shared/prompt-principles")
+
+
+@lru_cache
+def _cached_principles(path: Path) -> tuple[str, tuple[str, ...]]:
+    text = path.read_text(encoding=_UTF8).strip()
+    all_bullets = tuple(
+        " ".join(each_line.removeprefix(_BULLET_PREFIX).lower().split())
+        for each_line in text.splitlines()
+        if each_line.startswith(_BULLET_PREFIX)
     )
-    return all_candidates
-
-
-def principles_path() -> Path:
-    """Return the first existing path to the single-source ``principles.md`` file.
-
-    Returns:
-        Path to ``principles.md``.
-
-    Raises:
-        FileNotFoundError: When no copy of ``principles.md`` exists on disk.
-    """
-    for each_path in _candidate_paths():
-        if each_path.is_file():
-            return each_path
-    raise FileNotFoundError(f"Could not locate {PRINCIPLES_FILENAME} under _shared/prompt-principles")
+    return text, all_bullets
 
 
 def load_principles() -> str:
-    """Read and return the canonical working principles Markdown block.
-
-    Returns:
-        The trimmed Markdown text of ``principles.md``.
-    """
-    return principles_path().read_text(encoding=UTF8_ENCODING).strip()
-
-
-def _normalized(text: str) -> str:
-    return WHITESPACE_PATTERN.sub(" ", text).strip().lower()
-
-
-def required_bullets() -> tuple[str, ...]:
-    """Parse each required bullet body from ``principles.md``.
-
-    Returns:
-        Tuple of each bullet body text in file order.
-    """
-    return tuple(
-        each_line[len(BULLET_PREFIX) :].strip()
-        for each_line in load_principles().splitlines()
-        if each_line.startswith(BULLET_PREFIX)
-    )
+    """Read and return the canonical working principles Markdown block."""
+    return _cached_principles(_principles_path())[0]
 
 
 def has_principles(text: str) -> bool:
-    """Return whether ``text`` carries every bullet from ``principles.md``.
-
-    Args:
-        text: Prompt, handoff, or brief text to inspect.
-
-    Returns:
-        True when every canonical bullet appears with normalized spacing.
-    """
-    normalized_text = _normalized(text)
-    all_bullets = required_bullets()
-    return bool(all_bullets) and all(
-        _normalized(each_bullet) in normalized_text for each_bullet in all_bullets
-    )
+    """Return whether ``text`` carries every bullet from ``principles.md``."""
+    all_bullets = _cached_principles(_principles_path())[1]
+    normalized_text = " ".join(text.lower().split())
+    return bool(all_bullets) and all(each_bullet in normalized_text for each_bullet in all_bullets)
 
 
 def strip_principles(text: str) -> str:
-    """Remove any existing ``Working principles`` section from ``text``.
-
-    Args:
-        text: Document text that may hold a ``Working principles`` section.
-
-    Returns:
-        The text with that section removed and excess blank lines collapsed.
-    """
-    cleaned = PRINCIPLES_SECTION_PATTERN.sub(NEWLINE, text)
-    return re.sub(r"\n{3,}", PARAGRAPH_BREAK, cleaned).strip()
+    """Remove any existing ``Working principles`` section from ``text``."""
+    return re.sub(r"\n{3,}", "\n\n", _SECTION_PATTERN.sub("\n", text)).strip()
 
 
 def ensure_principles(text: str) -> str:
-    """Return ``text`` carrying the current canonical working principles block once.
+    """Return ``text`` carrying the canonical working principles block once.
 
     Args:
         text: Prompt, handoff, or brief text.
 
     Returns:
-        Text containing the canonical ``Working principles`` block once.
+        Text containing the canonical working principles block once.
     """
-    canonical_block = load_principles()
     if has_principles(text):
         return text
+    canonical_block = load_principles()
     base_text = strip_principles(text)
     if not base_text:
-        return canonical_block + NEWLINE
-    trailing_newline = NEWLINE if text.endswith(NEWLINE) else ""
-    return base_text + PARAGRAPH_BREAK + canonical_block + trailing_newline
+        return canonical_block + "\n"
+    trailing_newline = "\n" if text.endswith("\n") else ""
+    return f"{base_text}\n\n{canonical_block}{trailing_newline}"
 
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Print, check, or inject working principles.")
     subparsers = parser.add_subparsers(dest="action", required=True)
-    subparsers.add_parser("print", help="Print the canonical working principles block.")
-    check_parser = subparsers.add_parser("check", help="Exit 0 if a file carries the principles.")
-    check_parser.add_argument("target", type=Path)
-    inject_parser = subparsers.add_parser("inject", help="Ensure a file carries the principles.")
-    inject_parser.add_argument("target", type=Path)
-    inject_parser.add_argument("-o", "--output", type=Path, default=None)
+    subparsers.add_parser("print")
+    for each_action in ("check", "inject"):
+        subparser = subparsers.add_parser(each_action)
+        subparser.add_argument("target", type=Path)
+        if each_action == "inject":
+            subparser.add_argument("-o", "--output", type=Path, default=None)
     return parser
 
 
-def _write_stdout(text: str) -> None:
-    sys.stdout.buffer.write(text.encode(UTF8_ENCODING))
-    sys.stdout.buffer.flush()
-
-
-def _write_stderr(text: str) -> None:
-    sys.stderr.buffer.write(text.encode(UTF8_ENCODING))
-    sys.stderr.buffer.flush()
-
-
 def main(all_arguments: Sequence[str]) -> int:
-    """Run ``print``, ``check``, or ``inject`` and return the process exit code.
+    """Run ``print``, ``check``, or ``inject`` and return the exit code.
 
     Args:
-        all_arguments: CLI argument sequence.
+        all_arguments: CLI arguments.
 
     Returns:
-        Zero on success, or ``FAILURE_EXIT_CODE`` when ``check`` fails.
+        Zero on success, or one when ``check`` fails.
     """
     parsed = _build_parser().parse_args(all_arguments)
     if parsed.action == "print":
-        _write_stdout(load_principles() + NEWLINE)
-        return SUCCESS_EXIT_CODE
-    target_text = parsed.target.read_text(encoding=UTF8_ENCODING)
+        sys.stdout.buffer.write((load_principles() + "\n").encode(_UTF8))
+        return 0
+    target_text = parsed.target.read_text(encoding=_UTF8)
     if parsed.action == "check":
         if has_principles(target_text):
-            return SUCCESS_EXIT_CODE
-        _write_stderr(MISSING_PRINCIPLES_MESSAGE + NEWLINE)
-        return FAILURE_EXIT_CODE
+            return 0
+        sys.stderr.buffer.write(b"Missing or outdated Working principles block.\n")
+        return 1
     updated = ensure_principles(target_text)
     if parsed.output is None:
-        _write_stdout(updated)
+        sys.stdout.buffer.write(updated.encode(_UTF8))
     else:
-        parsed.output.write_text(updated, encoding=UTF8_ENCODING, newline=NEWLINE)
-    return SUCCESS_EXIT_CODE
-
-
-__all__ = [
-    "PRINCIPLES_HEADING",
-    "ensure_principles",
-    "has_principles",
-    "load_principles",
-    "main",
-    "principles_path",
-    "required_bullets",
-    "strip_principles",
-]
+        parsed.output.write_text(updated, encoding=_UTF8, newline="\n")
+    return 0
 
 
 if __name__ == "__main__":

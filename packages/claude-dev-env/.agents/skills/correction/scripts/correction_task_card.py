@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 from pathlib import Path
@@ -28,11 +27,7 @@ from pathlib import Path
 _PRINCIPLES_DIR = next(
     (
         str(each_root / "_shared" / "prompt-principles")
-        for each_root in (
-            *(Path(os.environ[each_key]) for each_key in ("CLAUDE_DEV_ENV_ROOT", "CLAUDE_CONFIG_DIR") if os.environ.get(each_key)),
-            *Path(__file__).resolve().parents,
-            Path.home() / ".claude",
-        )
+        for each_root in (*Path(__file__).resolve().parents, Path.home() / ".claude")
         if (each_root / "_shared" / "prompt-principles" / "prompt_principles.py").is_file()
     ),
     str(Path.home() / ".claude" / "_shared" / "prompt-principles"),

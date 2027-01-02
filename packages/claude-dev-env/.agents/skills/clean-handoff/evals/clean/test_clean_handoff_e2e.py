@@ -58,23 +58,16 @@ def test_runner_handoffs_pass_the_checks_and_the_packet_tool(tmp_path: Path) -> 
     assert completed_run.stderr.count("8/8, failed: none") == 3
     handoff_by_case = json.loads(responses_path.read_text(encoding="utf-8-sig"))
     canonical_principles = PRINCIPLES_FILE.read_text(encoding="utf-8").strip()
-    all_cases = json.loads((SUITE_ROOT / "cases.json").read_text(encoding="utf-8-sig"))
-    case_by_id = {each["id"]: each for each in all_cases}
+    case_by_id = {each["id"]: each for each in json.loads((SUITE_ROOT / "cases.json").read_text(encoding="utf-8-sig"))}
 
     for each_case_id, each_handoff in handoff_by_case.items():
         draft_path = tmp_path / f"{each_case_id}.md"
         draft_path.write_text(each_handoff, encoding="utf-8")
         built_path = tmp_path / f"{each_case_id}-handoff.md"
-        missing_check = subprocess.run(
-            [sys.executable, str(PACKET_SCRIPT), "check", str(draft_path)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert missing_check.returncode == 1
-        for each_command in (
-            ["build", str(draft_path), "-o", str(built_path)],
-            ["check", str(built_path)],
+        for each_command, each_expected_code in (
+            (["check", str(draft_path)], 1),
+            (["build", str(draft_path), "-o", str(built_path)], 0),
+            (["check", str(built_path)], 0),
         ):
             packet_call = subprocess.run(
                 [sys.executable, str(PACKET_SCRIPT), *each_command],
@@ -82,8 +75,7 @@ def test_runner_handoffs_pass_the_checks_and_the_packet_tool(tmp_path: Path) -> 
                 text=True,
                 check=False,
             )
-            assert packet_call.returncode == 0, packet_call.stderr
+            assert packet_call.returncode == each_expected_code, packet_call.stderr
         built_text = built_path.read_text(encoding="utf-8")
-        assert canonical_principles in built_text
-        assert built_text.strip().startswith(each_handoff.strip())
+        assert canonical_principles in built_text and built_text.strip().startswith(each_handoff.strip())
         assert all(grade(case_by_id[each_case_id], built_text).values())

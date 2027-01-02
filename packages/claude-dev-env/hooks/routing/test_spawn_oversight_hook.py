@@ -36,10 +36,7 @@ BLOCKER_ONLY_BRIEF = (
     "user a step only when it needs their hands.\n\n"
     + PRINCIPLES_BLOCK
 )
-NO_PRINCIPLES_BRIEF = (
-    "Outcome: the user has X's output in this thread. Suggested route: RC on the PC. "
-    "On a blocker: try another route that reaches the outcome; ask the user nothing."
-)
+NO_PRINCIPLES_BRIEF = GOOD_BRIEF.removesuffix("\n\n" + PRINCIPLES_BLOCK)
 MARKDOWN_BRIEF = (
     "Fix the parser.\n\n"
     "- **Outcome:** the parser test passes on main.\n"
@@ -133,12 +130,8 @@ def test_a_blocker_clause_without_an_outcome_is_refused(tool_name: str) -> None:
 
 @pytest.mark.parametrize("tool_name", ALL_SPAWN_TOOL_NAMES)
 def test_a_brief_without_working_principles_is_refused(tool_name: str) -> None:
-    reason = _deny_reason(
-        spawn_oversight_hook.decide_hook_output(_spawn_payload(tool_name, NO_PRINCIPLES_BRIEF))
-    )
-    assert MISSING_PRINCIPLES_REASON in reason
-    assert MISSING_OUTCOME_REASON not in reason
-    assert MISSING_BLOCKER_CLAUSE_REASON not in reason
+    reason = _deny_reason(spawn_oversight_hook.decide_hook_output(_spawn_payload(tool_name, NO_PRINCIPLES_BRIEF)))
+    assert MISSING_PRINCIPLES_REASON in reason and MISSING_OUTCOME_REASON not in reason and MISSING_BLOCKER_CLAUSE_REASON not in reason
 
 
 def test_markers_with_no_text_after_them_are_refused() -> None:

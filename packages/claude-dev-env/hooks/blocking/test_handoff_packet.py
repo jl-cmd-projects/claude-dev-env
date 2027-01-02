@@ -35,26 +35,27 @@ FOLD_CLOSE = "</details>"
 
 
 def handoff(fold_body: str, *, include_principles: bool = True) -> str:
-    all_lines = [
-        "## What this does",
-        "",
-        "The checks run ten times faster.",
-        "",
-        FOLD_OPEN,
-        "",
-        "## The goal",
-        "",
-        fold_body,
-        "",
-        "## Done when",
-        "",
-        "- The final report is posted.",
-        "",
-    ]
-    if include_principles:
-        all_lines.extend([load_principles(), ""])
-    all_lines.extend([FOLD_CLOSE, ""])
-    return "\n".join(all_lines)
+    return "\n".join(
+        (
+            "## What this does",
+            "",
+            "The checks run ten times faster.",
+            "",
+            FOLD_OPEN,
+            "",
+            "## The goal",
+            "",
+            fold_body,
+            "",
+            "## Done when",
+            "",
+            "- The final report is posted.",
+            "",
+            *((load_principles(), "") if include_principles else ()),
+            FOLD_CLOSE,
+            "",
+        )
+    )
 
 
 @pytest.fixture
@@ -260,15 +261,10 @@ def test_should_flag_and_inject_missing_working_principles(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], project_files: Path
 ) -> None:
     draft = handoff("Branch `fix/export-pagination` at `abc1234` on GitHub.", include_principles=False)
-    assert [each.kind for each in handoff_packet.findings_on_this_machine(draft)] == [
-        MISSING_PRINCIPLES_KIND
-    ]
-    assert "Working principles" in (
-        denied_reason(run_gate(monkeypatch, capsys, "mcp__hearthbot__reply", {"text": draft})) or ""
-    )
+    assert [each.kind for each in handoff_packet.findings_on_this_machine(draft)] == [MISSING_PRINCIPLES_KIND]
+    assert "Working principles" in (denied_reason(run_gate(monkeypatch, capsys, "mcp__hearthbot__reply", {"text": draft})) or "")
     built = handoff_packet.packet_on_this_machine(draft)
-    assert handoff_packet.findings_on_this_machine(built) == []
-    assert load_principles() in built
+    assert handoff_packet.findings_on_this_machine(built) == [] and load_principles() in built
     assert built.index(FOLD_OPEN) < built.index("## Working principles") < built.rindex(FOLD_CLOSE)
     assert denied_reason(run_gate(monkeypatch, capsys, "mcp__hearthbot__reply", {"text": built})) is None
 

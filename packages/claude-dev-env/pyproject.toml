@@ -27,7 +27,6 @@ packages = [
     "dev_env_scripts_constants",
     "advisor_scripts_constants",
     "process_tree_scripts_constants",
-    "prompt_principles_constants",
     "fresh_branch_scripts_constants",
     "test_runner_constants",
 ]
@@ -43,6 +42,5 @@ codex_review_scripts_constants = "_shared/pr-loop/scripts/codex_review_scripts_c
 dev_env_scripts_constants = "scripts/dev_env_scripts_constants"
 advisor_scripts_constants = "_shared/advisor/scripts/config/advisor_scripts_constants"
 process_tree_scripts_constants = "_shared/process-tree/scripts/config/process_tree_scripts_constants"
-prompt_principles_constants = "_shared/prompt-principles/prompt_principles_constants"
 fresh_branch_scripts_constants = ".agents/skills/fresh-branch/scripts/fresh_branch_scripts_constants"
 test_runner_constants = ".agents/skills/test-runner/scripts/test_runner_constants"

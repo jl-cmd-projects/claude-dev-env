@@ -7,231 +7,162 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from policy_lint.config.constants import UTF8_ENCODING
-
 from repository_checks.config.constants import CHECK_ID_PROMPT_PRINCIPLES
 from repository_checks.models import RepositoryFinding
 
 _PACKAGE_PREFIX = "packages/claude-dev-env/"
-_PRINCIPLES_RELATIVE_PATH = _PACKAGE_PREFIX + "_shared/prompt-principles/principles.md"
-_ALL_PRINCIPLES_REFERENCE_TOKENS = (
-    "_shared/prompt-principles/principles.md",
-    "prompt_principles.py",
-    "prompt_principles",
+_PRINCIPLES_REL = "_shared/prompt-principles/principles.md"
+_SKILLS_PREFIX = ".agents/skills/"
+_BULLET_PREFIX = "- "
+_MINIMUM_BULLET_LENGTH = 20
+_ALL_SCAN_PREFIXES = (_SKILLS_PREFIX, ".agents/agents/", "hooks/", "scripts/", "_shared/")
+_ALL_REFERENCE_TOKENS = (_PRINCIPLES_REL, "prompt_principles")
+_ALL_PYTHON_TOKENS = ("prompt_principles", "WORKING_PRINCIPLES_BLOCK")
+_ALL_REQUIRED_SKILLS = frozenset(
+    {
+        "handoff",
+        "clean-handoff",
+        "full-send",
+        "correction",
+        "e-teamwork",
+        "e-swarm",
+        "orchestrator",
+        "grok-spawn",
+        "second-account-workers",
+        "cleanup",
+        "target-sweep",
+        "search-before-acting",
+        "issue-tracker",
+        "team-advisor",
+        "efficient-review",
+        "e-code-review",
+    }
 )
-_ALL_REQUIRED_MARKDOWN_GENERATOR_DIRS = (
-    _PACKAGE_PREFIX + ".agents/skills/handoff",
-    _PACKAGE_PREFIX + ".agents/skills/clean-handoff",
-    _PACKAGE_PREFIX + ".agents/skills/full-send",
-    _PACKAGE_PREFIX + ".agents/skills/correction",
-    _PACKAGE_PREFIX + ".agents/skills/e-teamwork",
-    _PACKAGE_PREFIX + ".agents/skills/e-swarm",
-    _PACKAGE_PREFIX + ".agents/skills/orchestrator",
-    _PACKAGE_PREFIX + ".agents/skills/grok-spawn",
-    _PACKAGE_PREFIX + ".agents/skills/second-account-workers",
-    _PACKAGE_PREFIX + ".agents/skills/cleanup",
-    _PACKAGE_PREFIX + ".agents/skills/target-sweep",
-    _PACKAGE_PREFIX + ".agents/skills/search-before-acting",
-    _PACKAGE_PREFIX + ".agents/skills/issue-tracker",
-    _PACKAGE_PREFIX + ".agents/skills/team-advisor",
-    _PACKAGE_PREFIX + ".agents/skills/efficient-review",
-    _PACKAGE_PREFIX + ".agents/skills/e-code-review",
+_ALL_REQUIRED_MARKDOWN_FILES = frozenset(
+    {
+        ".agents/agents/verifier.md",
+        "_shared/advisor/reference/warm-up.md",
+        "_shared/advisor/reference/advisor-block.md",
+    }
 )
-_ALL_REQUIRED_SINGLE_MARKDOWN_FILES = (
-    _PACKAGE_PREFIX + ".agents/agents/verifier.md",
-    _PACKAGE_PREFIX + "_shared/advisor/reference/warm-up.md",
-    _PACKAGE_PREFIX + "_shared/advisor/reference/advisor-block.md",
+_ALL_REQUIRED_PYTHON_GENERATORS = frozenset(
+    {
+        "hooks/blocking/handoff_packet.py",
+        "hooks/routing/spawn_oversight_hook.py",
+        "hooks/git-hooks/git_hooks_constants/lean_pass_constants.py",
+        "hooks/git-hooks/git_hooks_constants/push_review_constants.py",
+        "scripts/spawn_grok_batch.py",
+        "scripts/claude_account_worker.py",
+        ".agents/skills/correction/scripts/correction_task_card.py",
+        ".agents/skills/e-teamwork/scripts/session_spawn.py",
+    }
 )
-_ALL_REQUIRED_PYTHON_GENERATORS = (
-    _PACKAGE_PREFIX + "hooks/blocking/handoff_packet.py",
-    _PACKAGE_PREFIX + "hooks/routing/spawn_oversight_hook.py",
-    _PACKAGE_PREFIX + "hooks/git-hooks/git_hooks_constants/lean_pass_constants.py",
-    _PACKAGE_PREFIX + "hooks/git-hooks/git_hooks_constants/push_review_constants.py",
-    _PACKAGE_PREFIX + "scripts/spawn_grok_batch.py",
-    _PACKAGE_PREFIX + "scripts/claude_account_worker.py",
-    _PACKAGE_PREFIX + ".agents/skills/correction/scripts/correction_task_card.py",
-    _PACKAGE_PREFIX + ".agents/skills/e-teamwork/scripts/session_spawn.py",
-)
-_ALL_PYTHON_PRINCIPLES_TOKENS = ("prompt_principles", "WORKING_PRINCIPLES_BLOCK")
-_SKILLS_ROOT_PREFIX = _PACKAGE_PREFIX + ".agents/skills/"
-_PROMPT_GENERATOR_DETECTION_PATTERN = re.compile(
+_GENERATOR_PATTERN = re.compile(
     r"\b(?:worker brief|spawn prompt|delegation brief|standalone brief|handoff brief|Give it this prompt)\b",
     re.IGNORECASE,
 )
-_ALL_OPPOSITE_TEACHING_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+_ALL_OPPOSITE_PATTERNS = (
     ("speed-is-settled", re.compile(r"\bspeed is settled\b|principle-speed-is-settled", re.IGNORECASE)),
-    (
-        "suppress-rules",
-        re.compile(r"say that earlier rules exist,?\s+without repeating them", re.IGNORECASE),
-    ),
+    ("suppress-rules", re.compile(r"say that earlier rules exist,?\s+without repeating them", re.IGNORECASE)),
     ("waiver-recommendation", re.compile(r"requesting a [a-z-]+ waiver", re.IGNORECASE)),
     ("stop-at-first-pass", re.compile(r"make the smallest edit that passes", re.IGNORECASE)),
 )
-_ALL_DUPLICATE_SCAN_PREFIXES = (
-    _PACKAGE_PREFIX + ".agents/skills/",
-    _PACKAGE_PREFIX + ".agents/agents/",
-    _PACKAGE_PREFIX + "hooks/",
-    _PACKAGE_PREFIX + "scripts/",
-    _PACKAGE_PREFIX + "_shared/",
-)
-_ALL_OPPOSITE_SCAN_PREFIXES = (
-    _PACKAGE_PREFIX + ".agents/skills/",
-    _PACKAGE_PREFIX + ".agents/agents/",
-    _PACKAGE_PREFIX + "hooks/",
-    _PACKAGE_PREFIX + "_shared/",
-)
-_ALL_SKIPPED_PATH_SEGMENTS = ("skills-archived", "evals", "tests", "test_files")
-_WHITESPACE_PATTERN = re.compile(r"\s+")
-_BULLET_PREFIX = "- "
-_BULLET_PREFIX_LENGTH = len(_BULLET_PREFIX)
-_MINIMUM_BULLET_LENGTH = 20
+_ALL_SKIPPED_SEGMENTS = frozenset({"skills-archived", "evals", "tests", "test_files"})
 
 
-def _normalized(text: str) -> str:
-    return _WHITESPACE_PATTERN.sub(" ", text).strip().lower()
+def _finding(tracked_path: str, message: str) -> RepositoryFinding:
+    return RepositoryFinding(CHECK_ID_PROMPT_PRINCIPLES, tracked_path, message)
 
 
-def _is_skipped_path(relative_path: str) -> bool:
+def _is_scannable(relative_path: str) -> bool:
+    if (
+        relative_path == _PRINCIPLES_REL
+        or not relative_path.endswith((".md", ".py"))
+        or not relative_path.startswith(_ALL_SCAN_PREFIXES)
+    ):
+        return False
     all_parts = relative_path.split("/")
-    if any(each_part in _ALL_SKIPPED_PATH_SEGMENTS for each_part in all_parts):
-        return True
     filename = all_parts[-1]
-    return filename.startswith("test_") or filename.endswith(("_test.py", ".test.mjs"))
-
-
-def _canonical_bullets(repository_root: Path) -> tuple[str, ...]:
-    principles_file = repository_root / _PRINCIPLES_RELATIVE_PATH
-    if not principles_file.is_file():
-        return ()
-    text = principles_file.read_text(encoding=UTF8_ENCODING)
-    return tuple(
-        _normalized(each_line[_BULLET_PREFIX_LENGTH:])
-        for each_line in text.splitlines()
-        if each_line.startswith(_BULLET_PREFIX) and len(each_line.strip()) > _MINIMUM_BULLET_LENGTH
+    return not (
+        any(each_part in _ALL_SKIPPED_SEGMENTS for each_part in all_parts)
+        or filename.startswith("test_")
+        or filename.endswith(("_test.py", ".test.mjs"))
     )
 
 
-def _skill_markdown_paths(all_tracked_paths: Sequence[str]) -> dict[str, list[str]]:
-    by_skill_dir: dict[str, list[str]] = {}
-    for each_path in all_tracked_paths:
-        if not each_path.startswith(_SKILLS_ROOT_PREFIX) or not each_path.endswith(".md"):
-            continue
-        if _is_skipped_path(each_path):
-            continue
-        skill_name = each_path[len(_SKILLS_ROOT_PREFIX) :].split("/", 1)[0]
-        if skill_name.startswith("_"):
-            continue
-        by_skill_dir.setdefault(_SKILLS_ROOT_PREFIX + skill_name, []).append(each_path)
-    return by_skill_dir
-
-
 def _references_single_source(text: str) -> bool:
-    return any(each_token in text for each_token in _ALL_PRINCIPLES_REFERENCE_TOKENS)
+    return any(each_token in text for each_token in _ALL_REFERENCE_TOKENS)
 
 
-def _skill_generator_findings(
-    repository_root: Path, all_tracked_paths: Sequence[str]
+def _scan_file(
+    relative_path: str, tracked_path: str, raw_text: str, all_bullets: tuple[str, ...]
 ) -> list[RepositoryFinding]:
     all_findings: list[RepositoryFinding] = []
-    required_dirs = set(_ALL_REQUIRED_MARKDOWN_GENERATOR_DIRS)
-    for each_skill_dir, each_md_paths in _skill_markdown_paths(all_tracked_paths).items():
-        combined = "\n".join(
-            (repository_root / each_md).read_text(encoding=UTF8_ENCODING, errors="replace")
-            for each_md in each_md_paths
-            if (repository_root / each_md).is_file()
-        )
-        is_generator = each_skill_dir in required_dirs or bool(
-            _PROMPT_GENERATOR_DETECTION_PATTERN.search(combined)
-        )
-        if is_generator and not _references_single_source(combined):
-            all_findings.append(
-                RepositoryFinding(
-                    CHECK_ID_PROMPT_PRINCIPLES,
-                    f"{each_skill_dir}/SKILL.md",
-                    "prompt-generating skill does not reference _shared/prompt-principles/principles.md",
-                )
-            )
-    return all_findings
-
-
-def _required_file_findings(
-    repository_root: Path, all_tracked_paths_set: set[str]
-) -> list[RepositoryFinding]:
-    all_findings: list[RepositoryFinding] = []
-    for each_md_file in _ALL_REQUIRED_SINGLE_MARKDOWN_FILES:
-        if each_md_file not in all_tracked_paths_set:
-            continue
-        file_text = (repository_root / each_md_file).read_text(encoding=UTF8_ENCODING, errors="replace")
-        if not _references_single_source(file_text):
-            all_findings.append(
-                RepositoryFinding(
-                    CHECK_ID_PROMPT_PRINCIPLES,
-                    each_md_file,
-                    "prompt template does not reference _shared/prompt-principles/principles.md",
-                )
-            )
-    for each_py_file in _ALL_REQUIRED_PYTHON_GENERATORS:
-        if each_py_file not in all_tracked_paths_set:
-            continue
-        file_text = (repository_root / each_py_file).read_text(encoding=UTF8_ENCODING, errors="replace")
-        if not any(each_token in file_text for each_token in _ALL_PYTHON_PRINCIPLES_TOKENS):
-            all_findings.append(
-                RepositoryFinding(
-                    CHECK_ID_PROMPT_PRINCIPLES,
-                    each_py_file,
-                    "prompt-building script does not load working principles from prompt_principles",
-                )
-            )
-    return all_findings
-
-
-def _one_file_content_findings(
-    relative_path: str, raw_text: str, all_bullets: tuple[str, ...]
-) -> list[RepositoryFinding]:
-    all_findings: list[RepositoryFinding] = []
-    if relative_path.startswith(_ALL_DUPLICATE_SCAN_PREFIXES):
-        normalized_text = _normalized(raw_text)
-        if any(each_bullet in normalized_text for each_bullet in all_bullets):
-            all_findings.append(
-                RepositoryFinding(
-                    CHECK_ID_PROMPT_PRINCIPLES,
-                    relative_path,
-                    "duplicate copy of working principles; load or reference _shared/prompt-principles/principles.md",
-                )
-            )
-    if relative_path.startswith(_ALL_OPPOSITE_SCAN_PREFIXES):
+    if relative_path in _ALL_REQUIRED_MARKDOWN_FILES and not _references_single_source(raw_text):
+        all_findings.append(_finding(tracked_path, "prompt template does not reference _shared/prompt-principles/principles.md"))
+    if relative_path in _ALL_REQUIRED_PYTHON_GENERATORS and not any(each_token in raw_text for each_token in _ALL_PYTHON_TOKENS):
+        all_findings.append(_finding(tracked_path, "prompt-building script does not load working principles from prompt_principles"))
+    normalized_text = " ".join(raw_text.lower().split())
+    if any(each_bullet in normalized_text for each_bullet in all_bullets):
+        all_findings.append(_finding(tracked_path, "duplicate copy of working principles; load or reference _shared/prompt-principles/principles.md"))
+    if not relative_path.startswith("scripts/"):
         all_findings.extend(
-            RepositoryFinding(
-                CHECK_ID_PROMPT_PRINCIPLES,
-                relative_path,
-                f"opposite-teaching text ({each_label}) conflicts with working principles",
-            )
-            for each_label, each_pattern in _ALL_OPPOSITE_TEACHING_PATTERNS
+            _finding(tracked_path, f"opposite-teaching text ({each_label}) conflicts with working principles")
+            for each_label, each_pattern in _ALL_OPPOSITE_PATTERNS
             if each_pattern.search(raw_text)
         )
     return all_findings
 
 
-def _content_scan_findings(
-    repository_root: Path, all_tracked_paths: Sequence[str], all_bullets: tuple[str, ...]
+def _record_skill(
+    relative_path: str,
+    raw_text: str,
+    all_seen_skills: set[str],
+    all_referenced_skills: set[str],
+    all_detected_skills: set[str],
+) -> None:
+    if not (relative_path.startswith(_SKILLS_PREFIX) and relative_path.endswith(".md")):
+        return
+    skill_name = relative_path.removeprefix(_SKILLS_PREFIX).split("/", 1)[0]
+    if skill_name.startswith("_"):
+        return
+    all_seen_skills.add(skill_name)
+    if _references_single_source(raw_text):
+        all_referenced_skills.add(skill_name)
+    elif _GENERATOR_PATTERN.search(raw_text):
+        all_detected_skills.add(skill_name)
+
+
+def _scan_package_files(
+    repository_root: Path, all_package_paths: Sequence[str], all_bullets: tuple[str, ...]
 ) -> list[RepositoryFinding]:
     all_findings: list[RepositoryFinding] = []
-    for each_path in all_tracked_paths:
-        if each_path == _PRINCIPLES_RELATIVE_PATH or _is_skipped_path(each_path):
-            continue
-        if not each_path.endswith((".md", ".py")):
-            continue
-        file_path = repository_root / each_path
-        if not file_path.is_file():
+    all_seen_skills: set[str] = set()
+    all_referenced_skills: set[str] = set()
+    all_detected_skills: set[str] = set()
+    for each_tracked in all_package_paths:
+        relative = each_tracked.removeprefix(_PACKAGE_PREFIX)
+        file_path = repository_root / each_tracked
+        if not _is_scannable(relative) or not file_path.is_file():
             continue
         raw_text = file_path.read_text(encoding=UTF8_ENCODING, errors="replace")
-        all_findings.extend(_one_file_content_findings(each_path, raw_text, all_bullets))
+        all_findings.extend(_scan_file(relative, each_tracked, raw_text, all_bullets))
+        _record_skill(relative, raw_text, all_seen_skills, all_referenced_skills, all_detected_skills)
+    all_missing_skills = (all_seen_skills - all_referenced_skills) & (_ALL_REQUIRED_SKILLS | all_detected_skills)
+    all_findings.extend(
+        _finding(
+            f"{_PACKAGE_PREFIX}{_SKILLS_PREFIX}{each_skill}/SKILL.md",
+            "prompt-generating skill does not reference _shared/prompt-principles/principles.md",
+        )
+        for each_skill in all_missing_skills
+    )
     return all_findings
 
 
 def collect_prompt_principles_findings(
     repository_root: Path, all_tracked_paths: Sequence[str]
 ) -> list[RepositoryFinding]:
-    """Report prompt generators lacking the single-source principles, duplicate copies, or opposite prose.
+    """Report prompt generators lacking single-source principles, duplicates, or opposite prose.
 
     Args:
         repository_root: Git repository root holding tracked files.
@@ -240,19 +171,17 @@ def collect_prompt_principles_findings(
     Returns:
         Findings for missing references, duplicate copies, and opposite guidance.
     """
-    if not any(each_path.startswith(_PACKAGE_PREFIX) for each_path in all_tracked_paths):
+    all_package_paths = [each_path for each_path in all_tracked_paths if each_path.startswith(_PACKAGE_PREFIX)]
+    if not all_package_paths:
         return []
-    all_bullets = _canonical_bullets(repository_root)
+    principles_file = repository_root / _PACKAGE_PREFIX / _PRINCIPLES_REL
+    if not principles_file.is_file():
+        return [_finding(_PACKAGE_PREFIX + _PRINCIPLES_REL, "single-source working principles file is missing or empty")]
+    all_bullets = tuple(
+        " ".join(each_line.removeprefix(_BULLET_PREFIX).lower().split())
+        for each_line in principles_file.read_text(encoding=UTF8_ENCODING).splitlines()
+        if each_line.startswith(_BULLET_PREFIX) and len(each_line.strip()) > _MINIMUM_BULLET_LENGTH
+    )
     if not all_bullets:
-        return [
-            RepositoryFinding(
-                CHECK_ID_PROMPT_PRINCIPLES,
-                _PRINCIPLES_RELATIVE_PATH,
-                "single-source working principles file is missing or empty",
-            )
-        ]
-    return [
-        *_skill_generator_findings(repository_root, all_tracked_paths),
-        *_required_file_findings(repository_root, set(all_tracked_paths)),
-        *_content_scan_findings(repository_root, all_tracked_paths, all_bullets),
-    ]
+        return [_finding(_PACKAGE_PREFIX + _PRINCIPLES_REL, "single-source working principles file is missing or empty")]
+    return _scan_package_files(repository_root, all_package_paths, all_bullets)
