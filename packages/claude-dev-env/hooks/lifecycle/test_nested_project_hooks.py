@@ -8,6 +8,7 @@ to the session directory), and reads the exit code and output it produces.
 from __future__ import annotations
 
 import json
+import locale
 import os
 import pathlib
 import subprocess
@@ -1201,6 +1202,15 @@ def test_should_give_a_late_gate_the_whole_time_left_when_no_other_gate_matches(
     )
     run_budget = nested_project_hooks.ALL_RUN_BUDGET_SECONDS_BY_EVENT["PreToolUse"]
     assert all_seconds_left["beta"] > run_budget * 0.9
+
+
+def test_should_read_nested_hook_output_in_the_system_encoding(tmp_path: pathlib.Path) -> None:
+    reply_path = tmp_path / "reply.txt"
+    reply_path.write_bytes("caf\u00e9".encode(locale.getpreferredencoding(False)))
+    nested_hook = nested_project_hooks.NestedHook(tmp_path, "cat reply.txt", 30)
+    completed_process = nested_project_hooks.run_nested_hook(nested_hook, "{}")
+    assert completed_process is not None
+    assert completed_process.stdout == "caf\u00e9"
 
 
 def test_should_run_a_nested_gate_on_any_text_when_the_system_is_not_utf8(

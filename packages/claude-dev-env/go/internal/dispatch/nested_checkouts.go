@@ -5,10 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 )
 
 var reNegativeLookahead = regexp.MustCompile(`\(\?!(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)`)
+var reSharedSyntax = regexp.MustCompile(`^(?:[A-Za-z0-9_ .*+|^$)-]\??|\((?:\?:)?)+$`)
 
 func (r *Runner) needsNestedToolHooks(toolName, sessionID string) bool {
 	if !r.needsNestedProjectHooks() {
@@ -47,8 +47,9 @@ func selectsTool(settingsPath, toolName string) bool {
 		return 1 == 1
 	}
 	for _, group := range settings.Hooks.PreToolUse {
-		pattern, err := regexp.Compile(`^(?:` + reNegativeLookahead.ReplaceAllString(group.Matcher, "") + `)$`)
-		if group.Matcher == "" || strings.Contains(group.Matcher, "{,") || err != nil || pattern.MatchString(toolName) {
+		matcher := reNegativeLookahead.ReplaceAllString(group.Matcher, "")
+		pattern, err := regexp.Compile(`^(?:` + matcher + `)$`)
+		if err != nil || !reSharedSyntax.MatchString(matcher) || pattern.MatchString(toolName) {
 			return 1 == 1
 		}
 	}

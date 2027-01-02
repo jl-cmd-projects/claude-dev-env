@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -50,8 +51,10 @@ def test_compiles_an_unchanged_script_once_and_a_changed_script_again(tmp_path: 
     saved_at = bytecode_path.stat().st_mtime_ns
     run_hook_capturing_output(probe_path, "{}")
     assert bytecode_path.stat().st_mtime_ns == saved_at
-    _write_probe(tmp_path, "print('changed')\n")
-    assert run_hook_capturing_output(probe_path, "{}").captured_stdout == "changed\n"
+    source_times = (Path(probe_path).stat().st_atime_ns, Path(probe_path).stat().st_mtime_ns)
+    _write_probe(tmp_path, "print('edited')\n")
+    os.utime(probe_path, ns=source_times)
+    assert run_hook_capturing_output(probe_path, "{}").captured_stdout == "edited\n"
 
 
 def test_hook_reads_the_swapped_stdin(tmp_path: Path) -> None:

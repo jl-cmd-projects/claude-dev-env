@@ -40,6 +40,7 @@ exits 2 with a note to retry, so no gate runs before its checkout's setup.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
@@ -163,12 +164,10 @@ def run_nested_hook(
         _write_cut_off_line(nested_hook, NOT_STARTED_OUTCOME)
         return None
     try:
-        return subprocess.run(
+        completed_process = subprocess.run(
             [shell_program, SHELL_COMMAND_FLAG, nested_hook.command],
-            input=payload_text,
+            input=payload_text.encode("utf-8", errors="replace"),
             capture_output=True,
-            encoding="utf-8",
-            errors="replace",
             cwd=nested_hook.project_directory,
             env=_hook_environment(nested_hook.project_directory, all_extra_variables),
             timeout=timeout_seconds,
@@ -180,6 +179,16 @@ def run_nested_hook(
         return None
     except OSError:
         return None
+    return subprocess.CompletedProcess(
+        completed_process.args,
+        completed_process.returncode,
+        _system_text(completed_process.stdout),
+        _system_text(completed_process.stderr),
+    )
+
+
+def _system_text(output: bytes) -> str:
+    return io.TextIOWrapper(io.BytesIO(output), errors="replace").read()
 
 
 def _write_cut_off_line(nested_hook: NestedHook, outcome: str) -> None:
@@ -347,7 +356,7 @@ def _concurrent_hook_outcomes(
     all_outcomes = [(each_hook, None) for each_hook in all_nested_hooks]
 
     def record_outcome(hook_index: int, nested_hook: NestedHook) -> None:
-        all_outcomes[hook_index] = (nested_hook, run_nested_hook(nested_hook, payload_text))
+        all_outcomes[hook_index : hook_index + 1] = _hook_outcomes([nested_hook], payload_text)
 
     all_threads = [
         threading.Thread(target=copy_context().run, args=(record_outcome, *each_numbered_hook))

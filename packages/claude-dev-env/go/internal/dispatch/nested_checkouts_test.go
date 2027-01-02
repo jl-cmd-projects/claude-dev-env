@@ -30,6 +30,7 @@ func TestNeedsNestedToolHooks(t *testing.T) {
 	everyTool := `{"hooks":{"PreToolUse":[{}]}}`
 	openRepeat := `{"hooks":{"PreToolUse":[{"matcher":"mcp__.{,40}__send"}]}}`
 	lookbehind := `{"hooks":{"PreToolUse":[{"matcher":"(?<=x)Bash"}]}}`
+	foldedCase := `{"hooks":{"PreToolUse":[{"matcher":"(?i)ed\u0131t"}]}}`
 	lookahead := `{"hooks":{"PreToolUse":[{"matcher":"mcp__(?!a__(?:b|c)$).*__(b|c)"}]}}`
 
 	for _, each := range []struct {
@@ -42,6 +43,7 @@ func TestNeedsNestedToolHooks(t *testing.T) {
 		{"repeat count Go reads as text", openRepeat, "started", "mcp__a__send", parentDir, true},
 		{"absent matcher selects every tool", everyTool, "started", "Read", parentDir, true},
 		{"pattern only Python reads", lookbehind, "started", "Read", parentDir, true},
+		{"letter case Python folds differently", foldedCase, "started", "Edit", parentDir, true},
 		{"lookahead that cannot select the tool", lookahead, "started", "Read", parentDir, false},
 		{"lookahead that can select the tool", lookahead, "started", "mcp__d__b", parentDir, true},
 		{"unreadable settings", "{", "started", "Read", parentDir, true},

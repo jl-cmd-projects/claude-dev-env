@@ -34,6 +34,7 @@ import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 from importlib.machinery import SourceFileLoader
+from importlib.util import source_hash
 from types import ModuleType
 
 from hooks_constants.hosted_hook_runner_constants import BLOCKING_EXIT_CODE
@@ -66,13 +67,25 @@ def log_hosted_hook_crash(hook_script_path: str, error: Exception) -> None:
     sys.stderr.flush()
 
 
+class _ContentCheckedLoader(SourceFileLoader):
+    """Loads saved bytecode only while it matches the script's content.
+
+    The loader compares a 32-bit number and the size. A file time would miss a
+    same-size edit within one second, so the number comes from the content.
+    """
+
+    def path_stats(self, path: str) -> dict[str, int]:
+        source = self.get_data(path)
+        return {"mtime": int.from_bytes(source_hash(source)[:4], "little"), "size": len(source)}
+
+
 def run_script_as_main(script_path: str) -> None:
     """Run a script as ``__main__`` from its saved bytecode, compiling only a changed script.
 
     Args:
         script_path: The script to run.
     """
-    loader = SourceFileLoader("__main__", script_path)
+    loader = _ContentCheckedLoader("__main__", script_path)
     script_module = ModuleType("__main__")
     script_module.__file__ = script_path
     host_module = sys.modules["__main__"]

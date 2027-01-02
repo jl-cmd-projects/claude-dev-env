@@ -44,6 +44,7 @@ def sent_body(tmp_path: Path, body: str) -> str:
     [
         (f"{MARKER}\n", f"_Requested by **Pat**_\n\n$(words) here.\n\n{MARKER}"),
         (f"\n{MARKER}\n\n", f"_Requested by **Pat**_\n\n$(words) here.\n\n{MARKER}"),
+        (f"{MARKER}\n\n", "    indented code\n"),
         ("", "\nSome `words` here.\n"),
     ],
 )
