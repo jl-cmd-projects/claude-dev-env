@@ -54,15 +54,19 @@ var (
 	rePlainLanguagePost = regexp.MustCompile(`^mcp__hearthbot__(post_message|reply|this_task|update_message|update_status)$`)
 )
 
-func (r *Runner) isAntigravityBridge() bool {
+func (r *Runner) callerVariable(name string) string {
 	if r != nil && len(r.Env) > 0 {
-		return r.Env["ANTIGRAVITY_HOOK_BRIDGE"] == "1"
+		return strings.TrimSpace(r.Env[name])
 	}
-	return os.Getenv("ANTIGRAVITY_HOOK_BRIDGE") == "1"
+	return strings.TrimSpace(os.Getenv(name))
 }
 
-func isCloudSession() bool {
-	return strings.EqualFold(strings.TrimSpace(os.Getenv("CLAUDE_CODE_REMOTE")), "tr"+"ue")
+func (r *Runner) isAntigravityBridge() bool {
+	return r.callerVariable("ANTIGRAVITY_HOOK_BRIDGE") == "1"
+}
+
+func (r *Runner) isCloudSession() bool {
+	return strings.EqualFold(r.callerVariable("CLAUDE_CODE_REMOTE"), "tr"+"ue")
 }
 
 func stringField(m map[string]any, key string) string {
@@ -97,12 +101,12 @@ func stepNotesEnabled(configDir string) bool {
 	return configDir != "" && fileExists(filepath.Join(configDir, ".step-notes-on"))
 }
 
-func needsNestedProjectHooks() bool {
-	projectDir := strings.TrimSpace(os.Getenv("CLAUDE_PROJECT_DIR"))
+func (r *Runner) needsNestedProjectHooks() bool {
+	projectDir := r.callerVariable("CLAUDE_PROJECT_DIR")
 	if projectDir == "" {
 		return false
 	}
-	if isCloudSession() {
+	if r.isCloudSession() {
 		return 1 == 1
 	}
 	if fileExists(filepath.Join(projectDir, ".git")) || fileExists(filepath.Join(projectDir, ".claude", "settings.json")) {
@@ -602,7 +606,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 		if rePlainLanguagePost.MatchString(toolName) {
 			calls = append(calls, r.py("blocking/plain_language_post_gate.py"))
 		}
-		if needsNestedProjectHooks() {
+		if r.needsNestedProjectHooks() {
 			calls = append(calls, r.py("lifecycle/nested_project_hooks.py"))
 		}
 		if stepNotesEnabled(r.ConfigDir) {
@@ -644,7 +648,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 		if fileExists(transcript) {
 			calls = append(calls, r.py("session/skill_loaded_reminder.py"))
 		}
-		if needsNestedProjectHooks() {
+		if r.needsNestedProjectHooks() {
 			calls = append(calls, r.py("lifecycle/nested_project_hooks.py"))
 		}
 		if prompt != "" {
@@ -653,7 +657,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 		if stringField(payload, "session_id") != "" && fileExists(filepath.Join(os.TempDir(), "claude-plugin-baseline-"+stringField(payload, "session_id")+".json")) {
 			calls = append(calls, r.py("session/plugin_change_warning.py"))
 		}
-		if strings.TrimSpace(os.Getenv("CLAUDE_TURN_REVIEW_REPOSITORIES")) != "" {
+		if r.callerVariable("CLAUDE_TURN_REVIEW_REPOSITORIES") != "" {
 			calls = append(calls, r.py("blocking/turn_review_gate.py"))
 		}
 		if promptStartsWithBackgroundEnvelope(prompt) && fileExists(transcript) {
@@ -677,7 +681,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 			r.py("blocking/agent_status_refresh_stop_gate.py"),
 		)
 		review := r.scriptCommand(r.PythonExe, "blocking/turn_review_gate.py", nil)
-		if review != nil && strings.TrimSpace(os.Getenv("CLAUDE_TURN_REVIEW_REPOSITORIES")) != "" {
+		if review != nil && r.callerVariable("CLAUDE_TURN_REVIEW_REPOSITORIES") != "" {
 			daemon.StartWithInput(review, raw)
 		}
 		return r.runCalls(event, calls, raw, 1 == 1)
@@ -703,7 +707,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 				r.py("session/orchestrator_auto_starter.py"),
 				r.py("session/plugin_session_baseline_writer.py"),
 			)
-			if needsNestedProjectHooks() {
+			if r.needsNestedProjectHooks() {
 				calls = append(calls, r.py("lifecycle/nested_project_hooks.py"))
 			}
 		}
@@ -761,7 +765,7 @@ func (r *Runner) dispatchCodex(event string, payload map[string]any, raw []byte)
 		if fileExists(transcript) {
 			calls = append(calls, r.py("session/skill_loaded_reminder.py"))
 		}
-		if needsNestedProjectHooks() {
+		if r.needsNestedProjectHooks() {
 			calls = append(calls, r.py("lifecycle/nested_project_hooks.py"))
 		}
 		if prompt != "" {

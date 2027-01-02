@@ -484,8 +484,8 @@ func TestIsAntigravityBridgePrefersRequestEnvOverProcessEnv(t *testing.T) {
 }
 
 func TestStopBatchesOrFallsBackWithoutWaitingForTheReview(t *testing.T) {
-	t.Setenv("CLAUDE_TURN_REVIEW_REPOSITORIES", "acme/widgets")
-	t.Setenv(pythonCallLogVariable, os.DevNull)
+	t.Setenv("CLAUDE_TURN_REVIEW_REPOSITORIES", "")
+	callerEnv := map[string]string{"CLAUDE_TURN_REVIEW_REPOSITORIES": "acme/widgets", "PATH": os.Getenv("PATH"), "SYSTEMROOT": os.Getenv("SYSTEMROOT"), pythonCallLogVariable: os.DevNull}
 	for hostSource, want := range map[string]string{
 		`import json, sys; print(json.dumps([{"exitCode": 0}, {"stdout": json.dumps({"decision": "block", "reason": " ".join(sys.argv[1:3])})}]))`: "stop-on-deny blocking/final_reply_gate.py",
 		`raise SystemExit(1)`: "from its own process",
@@ -502,7 +502,7 @@ open("reviewed", "w").write(sys.stdin.read())`,
 		} {
 			_ = os.WriteFile(filepath.Join(hooksDir, rel), []byte(source), 0o600)
 		}
-		runner := &Runner{HooksDir: hooksDir, ConfigDir: hooksDir, PythonExe: os.Args[0]}
+		runner := &Runner{HooksDir: hooksDir, ConfigDir: hooksDir, PythonExe: os.Args[0], Env: callerEnv}
 		if got := runner.Dispatch("Stop", []byte(`{"a":1}`)).Stdout; !strings.Contains(got, want) {
 			t.Errorf("want a block with %q, got %q", want, got)
 		}
