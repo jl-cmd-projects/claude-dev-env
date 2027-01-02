@@ -35,7 +35,7 @@ A repository that runs no CI uses [the local gate](reference/local-gate-without-
 
 1. Read every review comment before the first fix. Reply on each thread, read the reply back, then resolve it. `python packages/claude-dev-env/scripts/review_closure.py <owner>/<name> <number>` prints what is still open.
 2. Follow [the review loop](reference/review-loop-before-merge.md). A merge gate reads the receipt it writes.
-3. The agent that drives a pull request merges it, unless the owner asked to hold or read it, or the repository needs an approval the agent cannot give. `python packages/claude-dev-env/scripts/agent_merge_check.py <owner>/<name> <number>` prints `MERGE`, or `HOLD` with the reason to repair. When the base branch fails the same test, fix that in its own pull request first.
+3. The agent that drives a pull request merges it, unless the owner asked to hold or read it, or the repository needs an approval the agent cannot give. `python packages/claude-dev-env/scripts/agent_merge_check.py <owner>/<name> <number>` prints `MERGE`, or `HOLD` with the reason to repair. When the base branch fails the same check, inspect exact failing check names and error lines across both check runs and commit statuses and search open and queued pull requests touching the failing file first; promote an existing verified fix (especially a `MERGEABLE` entry queued behind failing earlier entries) to the front of the queue, or open its own repair pull request first.
 
 ## gh CLI conventions
 
