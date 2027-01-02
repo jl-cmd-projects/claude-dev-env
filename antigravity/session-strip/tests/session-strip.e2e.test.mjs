@@ -159,11 +159,8 @@ test('installer copies a directory, passes --check, leaves sibling plugins untou
     assert.equal(saved.journal.actions[0].label, 'List the sources', 'the installed hook must run on its built core, without the TypeScript source')
 
     const runInstaller = (...extra) => spawnSync(process.execPath, [installPath, `--target=${targetDir}`, '--no-live', ...extra], { encoding: 'utf8' })
-    const coreState = () => [readdirSync(targetDir).filter(name => name.startsWith('core')).sort(), readFileSync(join(targetDir, 'core.mjs'), 'utf8')]
-    const activeDir = () => join(targetDir, coreState()[1].match(/core-\w+/)[0])
-    const firstDir = activeDir()
+    const coreState = () => [readdirSync(targetDir), readFileSync(join(targetDir, 'core.mjs'), 'utf8')]
     const installed = coreState()
-
     const brokenRoot = `--repo-root=${join(pluginsRoot, 'broken-checkout')}`
     const brokenHooks = join(pluginsRoot, 'broken-checkout', 'packages', 'session-strip', 'hooks')
     const sourceHooks = join(pluginRoot, '..', '..', 'packages', 'session-strip', 'hooks')
@@ -180,15 +177,10 @@ test('installer copies a directory, passes --check, leaves sibling plugins untou
     writeFileSync(join(brokenHooks, 'journal.ts'), 'enum Unstrippable { A }\n', 'utf8')
     assertRefused('a module that cannot be built')
 
-    assert.equal(runInstaller().status, 0)
-    assert.notEqual(activeDir(), firstDir)
-    assert.equal(existsSync(join(firstDir, 'strip.mjs')), true, 'a hook already loading the earlier core must be able to finish')
+    writeFileSync(join(targetDir, 'core.mjs'), 'export {}\n', 'utf8')
+    assert.match(runInstaller('--check').stderr, /^FAIL: core\.mjs .* does not match/m)
     assert.deepEqual([runInstaller().status, runInstaller('--check').status], [0, 0])
-    assert.equal(existsSync(firstDir), false)
-    assert.equal(coreState()[0].length, 3)
-
-    writeFileSync(join(activeDir(), 'strip.mjs'), 'export {}\n', 'utf8')
-    assert.match(runInstaller('--check').stderr, /^FAIL: core strip\.mjs .* does not match/m)
+    assert.deepEqual(coreState(), installed, 'a repeat install must restore the same core and leave nothing staged')
 
     const uninstalled = JSON.parse(execFileSync(process.execPath, [installPath, `--target=${targetDir}`, '--uninstall'], { encoding: 'utf8' }))
     assert.equal(uninstalled.uninstalled, true)
