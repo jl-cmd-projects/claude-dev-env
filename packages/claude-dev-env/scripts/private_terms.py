@@ -8,42 +8,38 @@ from __future__ import annotations
 
 import bisect
 import hashlib
+import itertools
 from collections.abc import Collection
 
 from dev_env_scripts_constants.private_term_constants import (
+    ALL_BYTES_OUTSIDE_NAMES,
     ALL_PRIVATE_TERM_DIGESTS,
-    PRIVATE_TERM_TEXT_ENCODING,
+    ASCII_ENCODING,
     PrivateTermDigest,
 )
 
 
-def _normalized_text_and_line_starts(text: str) -> tuple[str, list[int]]:
-    all_normalized_lines: list[str] = []
-    all_line_starts: list[int] = []
-    offset = 0
-    for each_line in text.split("\n"):
-        normalized_line = "".join(
-            each_character
-            for each_character in each_line.lower()
-            if each_character.isascii() and each_character.isalnum()
+def _normalized_text_and_line_starts(text: str) -> tuple[bytes, list[int]]:
+    all_normalized_lines = [
+        each_line.encode(ASCII_ENCODING, errors="ignore").translate(
+            None, ALL_BYTES_OUTSIDE_NAMES
         )
-        all_line_starts.append(offset)
-        all_normalized_lines.append(normalized_line)
-        offset += len(normalized_line)
-    return "".join(all_normalized_lines), all_line_starts
+        for each_line in text.lower().split("\n")
+    ]
+    all_line_starts = list(
+        itertools.accumulate(map(len, all_normalized_lines[:-1]), initial=0)
+    )
+    return b"".join(all_normalized_lines), all_line_starts
 
 
 def _matching_window_starts(
-    normalized_text: str, length: int, all_wanted_digests: set[str]
+    normalized_text: bytes, length: int, all_wanted_digests: set[bytes]
 ) -> list[int]:
+    digest_of = hashlib.sha256
     return [
         each_start
         for each_start in range(len(normalized_text) - length + 1)
-        if hashlib.sha256(
-            normalized_text[each_start : each_start + length].encode(
-                PRIVATE_TERM_TEXT_ENCODING
-            )
-        ).hexdigest()
+        if digest_of(normalized_text[each_start : each_start + length]).digest()
         in all_wanted_digests
     ]
 
@@ -66,7 +62,7 @@ def private_term_line_numbers(
     all_found_line_numbers: set[int] = set()
     for each_length in {each_digest.length for each_digest in all_term_digests}:
         all_wanted_digests = {
-            each_digest.sha256
+            bytes.fromhex(each_digest.sha256)
             for each_digest in all_term_digests
             if each_digest.length == each_length
         }

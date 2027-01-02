@@ -64,6 +64,10 @@ ALL_COMMIT_IDENTITY_ACCEPTED_ADDRESS_DIGESTS: frozenset[str] = frozenset(
 )
 ANGLE_BRACKET_ADDRESS_PATTERN = r"<([^<>]*)>"
 PRIVATE_TERM_TEXT_ENCODING = "utf-8"
+ASCII_ENCODING = "ascii"
+ALL_BYTES_OUTSIDE_NAMES = bytes(
+    each_byte for each_byte in range(256) if not bytes((each_byte,)).isalnum()
+)
 PRIVATE_TERM_FINDING_CODE = "private-term"
 PRIVATE_TERM_MESSAGE_TEMPLATE = (
     "Line {line_number} names a private organization. "

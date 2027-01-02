@@ -119,3 +119,29 @@ def test_should_flag_a_repository_another_owner_holds(
     exit_code, stdout_text, _stderr_text = run_policy(repository_root)
     assert exit_code == FINDINGS_EXIT_CODE
     assert f"{CHECK_ID_TRACKED_PRIVATE_TERMS}: docs/notes.md:" in stdout_text
+
+
+@pytest.mark.parametrize(
+    ("branch_file", "is_old_file_read"),
+    [("docs/new.md", False), ("scripts/private_terms.py", True)],
+)
+def test_should_read_on_a_branch_only_the_files_main_has_not_checked(
+    tmp_path: Path, branch_file: str, is_old_file_read: bool
+) -> None:
+    repository_root = tmp_path / "repo"
+    initialize_repository(repository_root)
+    write_text(repository_root / "docs" / "old.md", "Built by Acme Widgets.\n")
+    commit_tracked_files(repository_root)
+    subprocess.run(
+        ["git", "update-ref", "refs/remotes/origin/main", "HEAD"],
+        cwd=repository_root,
+        check=True,
+    )
+    _exit_code, main_text, _stderr_text = run_policy(repository_root)
+    assert "docs/old.md:" in main_text
+    write_text(repository_root / branch_file, "# Built by Acme Widgets.\n")
+    commit_tracked_files(repository_root)
+    exit_code, branch_text, _stderr_text = run_policy(repository_root)
+    assert exit_code == FINDINGS_EXIT_CODE
+    assert f"{branch_file}:" in branch_text
+    assert ("docs/old.md:" in branch_text) is is_old_file_read
