@@ -445,6 +445,14 @@ def test_a_failed_search_for_the_branch_below_refuses_the_push(
     assert "a git command failed" in evaluation.reason
 
 
+@pytest.mark.parametrize("separator", ["\u00a0", "\u2028"])
+def test_an_unrelated_branch_with_a_unicode_space_leaves_the_push_alone(separator: str, tmp_path: Path) -> None:
+    repo_dir, record_dir, _ = _create_repo_with_origin_main(tmp_path)
+    run_git(repo_dir, "push", "-q", "origin", f"HEAD:refs/heads/feat/odd{separator}name")
+    _commit_python_lines(repo_dir, "high.py", 20)
+    assert cleanup_push_gate.evaluate_commit(repo_dir, record_directory=record_dir).allowed
+
+
 def test_empty_repo_without_base_passes_gracefully(tmp_path: Path) -> None:
     empty_repo = tmp_path / "empty"
     empty_repo.mkdir()
