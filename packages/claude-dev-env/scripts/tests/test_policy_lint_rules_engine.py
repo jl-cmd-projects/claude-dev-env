@@ -396,12 +396,26 @@ def test_failed_adapter_rolls_back_continues_and_exits_incomplete(
 
 
 @pytest.mark.parametrize(
-    ("second_fork", "is_worker_killed"), [(DEFAULT, False), (BlockingIOError, False), (DEFAULT, True)]
+    ("second_fork", "is_worker_killed", "is_lost_while_submitting"),
+    [(DEFAULT, False, False), (BlockingIOError, False, False), (DEFAULT, True, False), (DEFAULT, True, True)],
 )
 def test_workers_match_the_checks_and_a_lost_worker_loses_no_finding(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, second_fork: object, is_worker_killed: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    second_fork: object,
+    is_worker_killed: bool,
+    is_lost_while_submitting: bool,
 ) -> None:
     lint_process = os.getpid()
+    submit = engine.ProcessPoolExecutor.submit
+
+    def submit_and_wait(*all_arguments: object) -> object:
+        future = submit(*all_arguments)
+        future.exception()
+        return future
+
+    if is_lost_while_submitting:
+        monkeypatch.setattr(engine.ProcessPoolExecutor, "submit", submit_and_wait)
     fork = Mock(wraps=getattr(os, "fork", None), side_effect=[DEFAULT, second_fork, *[DEFAULT] * 6])
 
     def check(document: Document, _root: Path) -> tuple[Diagnostic, ...]:
