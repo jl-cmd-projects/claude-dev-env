@@ -71,7 +71,7 @@ class HostedHookEntry:
         is_blocking: True when a crash is a blocking signal. False when the
             hook is advisory and a crash stays silent.
         native_module_name: Importable module whose evaluate function the
-            dispatcher calls in-process, or None when the hook runs via runpy
+            dispatcher calls in-process, or None when the hook runs as a script
             under __main__. evaluate takes the payload dict and returns a
             deny-reason string or None.
     """

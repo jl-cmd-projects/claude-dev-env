@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -88,6 +89,22 @@ func endpointFilePath(stateDir string) string {
 
 func socketFilePath(stateDir string) string {
 	return filepath.Join(stateDir, "cde-hooks.sock")
+}
+
+func removeDeadSockets(stateDir string) {
+	sockPaths, _ := filepath.Glob(filepath.Join(stateDir, "cde-hooks*.sock"))
+	for _, sockPath := range sockPaths {
+		info, err := os.Lstat(sockPath)
+		if err != nil || info.Mode()&os.ModeSocket == 0 {
+			continue
+		}
+		conn, err := net.DialTimeout("unix", sockPath, time.Second)
+		if err == nil {
+			_ = conn.Close()
+		} else if errors.Is(err, syscall.ECONNREFUSED) {
+			_ = os.Remove(sockPath)
+		}
+	}
 }
 
 func generateToken() (string, error) {

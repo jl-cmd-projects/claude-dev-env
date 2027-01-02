@@ -1,6 +1,6 @@
 """Shared in-process runner for dispatcher-hosted hooks.
 
-Runs one hook script via runpy under __main__ with stdin, stdout, and argv
+Runs one hook script under __main__ with stdin, stdout, and argv
 swapped to mimic a standalone invocation, captures what the hook writes to
 stdout, and reports the hook's exit code and whether the hook raised. The
 runner carries no allow or deny policy: the caller reads captured_stdout to
@@ -28,15 +28,21 @@ from __future__ import annotations
 
 import io
 import json
-import runpy
 import sys
 from pathlib import Path
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
+from importlib.machinery import SourceFileLoader
+from importlib.util import source_hash
+from types import ModuleType
+from typing import TYPE_CHECKING
 
 from hooks_constants.hosted_hook_runner_constants import BLOCKING_EXIT_CODE
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
+
+if TYPE_CHECKING:
+    from _typeshed import ReadableBuffer
 
 
 @dataclass
@@ -65,10 +71,50 @@ def log_hosted_hook_crash(hook_script_path: str, error: Exception) -> None:
     sys.stderr.flush()
 
 
+class _ContentCheckedLoader(SourceFileLoader):
+    """Loads saved bytecode only while it matches the script's content.
+
+    The loader compares a 32-bit number and the size. A file time would miss a
+    same-size edit within one second, so the number comes from the content.
+    The bytecode has its own file, because an import of the same script stores
+    the file time.
+    """
+
+    def get_data(self, path: str) -> bytes:
+        return super().get_data(self._own_path(path))
+
+    def set_data(self, path: str, data: ReadableBuffer, *, _mode: int = 0o666) -> None:
+        super().set_data(self._own_path(path), data, _mode=_mode)
+
+    def _own_path(self, path: str) -> str:
+        return f"{path[:-4]}.hook.pyc" if path.endswith(".pyc") else path
+
+    def path_stats(self, path: str) -> dict[str, int]:
+        source = self.get_data(path)
+        return {"mtime": int.from_bytes(source_hash(source)[:4], "little"), "size": len(source)}
+
+
+def run_script_as_main(script_path: str) -> None:
+    """Run a script as ``__main__`` from its saved bytecode, compiling only a changed script.
+
+    Args:
+        script_path: The script to run.
+    """
+    loader = _ContentCheckedLoader("__main__", script_path)
+    script_module = ModuleType("__main__")
+    script_module.__file__ = script_path
+    host_module = sys.modules["__main__"]
+    sys.modules["__main__"] = script_module
+    try:
+        loader.exec_module(script_module)
+    finally:
+        sys.modules["__main__"] = host_module
+
+
 def run_hook_capturing_output(hook_script_path: str, payload_text: str) -> HostedHookRun:
     """Run a hook in-process, returning its captured stdout, crash flag, and exit code.
 
-    Swaps stdin/stdout/argv to mimic a standalone run, executes via runpy under
+    Swaps stdin/stdout/argv to mimic a standalone run, executes under
     __main__, records the integer code of a SystemExit, catches any other
     exception (logged as a crash), and always restores the swapped streams and
     argv.
@@ -81,7 +127,7 @@ def run_hook_capturing_output(hook_script_path: str, payload_text: str) -> Hoste
         sys.stdin = io.TextIOWrapper(io.BytesIO(payload_text.encode("utf-8", errors="replace")), encoding="utf-8")
         sys.stdout = captured_output
         sys.argv = [hook_script_path]
-        runpy.run_path(hook_script_path, run_name="__main__")
+        run_script_as_main(hook_script_path)
     except SystemExit as exit_signal:
         exit_code = exit_signal.code if isinstance(exit_signal.code, int) else 0
     except Exception as error:

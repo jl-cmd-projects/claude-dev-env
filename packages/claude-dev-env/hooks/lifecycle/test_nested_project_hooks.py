@@ -8,13 +8,13 @@ to the session directory), and reads the exit code and output it produces.
 from __future__ import annotations
 
 import json
+import locale
 import os
 import pathlib
 import subprocess
 import sys
 import threading
 import time
-import types
 
 import pytest
 
@@ -552,7 +552,7 @@ def test_should_allow_and_write_one_line_for_each_child_the_time_limit_cuts_off(
 
     all_diagnostic_lines = capsys.readouterr().err.splitlines()
     assert (verdict.exit_code, verdict.stdout_text) == (0, "")
-    assert [each_line.split(":")[1].strip() for each_line in all_diagnostic_lines] == [
+    assert sorted(each_line.split(":")[1].strip() for each_line in all_diagnostic_lines) == [
         "alpha",
         "beta",
         "gamma",
@@ -1138,43 +1138,22 @@ def test_should_keep_holding_a_retried_call_whose_late_gate_times_out_again(
     assert [each.exit_code for each in all_verdicts] == [BLOCKING_EXIT_CODE, BLOCKING_EXIT_CODE]
 
 
-def test_should_run_a_late_checkout_gate_before_gates_that_spend_the_budget(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    session_directory = tmp_path / "session"
-    home_directory = tmp_path / "home"
-    _make_checkout(session_directory, "alpha", {"PreToolUse": [_command_group("Bash", "exit 0")]})
-    _start_session(session_directory, home_directory, "session-order")
-    beta_checkout = _make_checkout(
-        session_directory, "beta", {"PreToolUse": [_command_group("Bash", "exit 0")]}
+def test_should_run_every_checkout_gate_at_the_same_time(tmp_path: pathlib.Path) -> None:
+    for each_name, each_other in (("alpha", "beta"), ("beta", "alpha")):
+        meet_command = (
+            f'touch "{tmp_path}/{each_name}.here"; '
+            f'for _ in $(seq 100); do [ -e "{tmp_path}/{each_other}.here" ] && '
+            f"{{ echo met-{each_name} >&2; exit 2; }}; sleep 0.05; done"
+        )
+        _make_checkout(
+            tmp_path, each_name, {"PreToolUse": [_command_group("Bash", meet_command)]}
+        )
+
+    verdict = nested_project_hooks.forward_nested_hooks(
+        tmp_path, json.dumps(_pre_tool_use_payload("Bash"))
     )
-    monkeypatch.setenv("HOME", str(home_directory))
-    monkeypatch.setenv("USERPROFILE", str(home_directory))
-    payload = _tool_payload("session-order")
-    state_directory = nested_project_hooks_catch_up.session_state_directory("session-order")
-    state_directory.mkdir(parents=True, exist_ok=True)
-    (state_directory / "beta.claimed").write_text("1", encoding="utf-8")
-    nested_project_hooks_catch_up.mark_started(payload, (beta_checkout,))
-    all_started_checkouts: list[str] = []
-    all_seconds_left: list[float] = []
 
-    def spend_the_budget_on_the_first_gate(
-        nested_hook: nested_project_hooks.NestedHook, payload_text: str
-    ) -> subprocess.CompletedProcess[str] | None:
-        all_started_checkouts.append(nested_hook.project_directory.name)
-        all_seconds_left.append(nested_project_hooks.remaining_seconds())
-        if len(all_started_checkouts) > 1:
-            return None
-        return subprocess.CompletedProcess([], 0, "", "")
-
-    monkeypatch.setattr(nested_project_hooks, "run_nested_hook", spend_the_budget_on_the_first_gate)
-
-    verdict = nested_project_hooks.forward_nested_hooks(session_directory, json.dumps(payload))
-
-    assert all_started_checkouts == ["beta", "alpha"]
-    assert verdict.exit_code == 0
-    late_gate_seconds, started_gate_seconds = all_seconds_left
-    assert late_gate_seconds < started_gate_seconds * 0.6
+    assert verdict.stderr_text.split() == ["met-alpha", "met-beta"]
 
 
 def _seconds_left_per_gate(
@@ -1202,7 +1181,7 @@ def _seconds_left_per_gate(
         nested_hook: nested_project_hooks.NestedHook, payload_text: str
     ) -> subprocess.CompletedProcess[str] | None:
         all_seconds_left_by_checkout[nested_hook.project_directory.name] = (
-            nested_project_hooks.remaining_seconds()
+            hook_time_budget.remaining_seconds()
         )
         return subprocess.CompletedProcess([], 0, "", "")
 
@@ -1225,6 +1204,60 @@ def test_should_give_a_late_gate_the_whole_time_left_when_no_other_gate_matches(
     assert all_seconds_left["beta"] > run_budget * 0.9
 
 
+def test_should_read_nested_hook_output_in_the_system_encoding(tmp_path: pathlib.Path) -> None:
+    reply_path = tmp_path / "reply.txt"
+    reply_path.write_bytes("caf\u00e9".encode(locale.getpreferredencoding(False)))
+    nested_hook = nested_project_hooks.NestedHook(tmp_path, "cat reply.txt", 30)
+    completed_process = nested_project_hooks.run_nested_hook(nested_hook, "{}")
+    assert completed_process is not None
+    assert completed_process.stdout == "caf\u00e9"
+
+
+def test_should_keep_a_refusal_whose_message_ends_in_half_a_character(
+    tmp_path: pathlib.Path,
+) -> None:
+    nested_hook = nested_project_hooks.NestedHook(
+        tmp_path, "printf 'refused: caf\\303' >&2; exit 2", 30
+    )
+    completed_process = nested_project_hooks.run_nested_hook(nested_hook, "{}")
+    assert completed_process is not None
+    assert completed_process.returncode == 2
+    assert completed_process.stderr.startswith("refused: caf")
+
+
+def test_should_run_a_nested_gate_on_any_text_when_the_system_is_not_utf8(
+    tmp_path: pathlib.Path,
+) -> None:
+    _make_checkout(
+        tmp_path,
+        "alpha",
+        {"UserPromptSubmit": [_command_group("", "cat > payload.json; echo refused >&2; exit 2")]},
+    )
+    hook_environment = dict(os.environ)
+    hook_environment["CLAUDE_PROJECT_DIR"] = str(tmp_path)
+    hook_environment.update(
+        {
+            "PYTHONIOENCODING": "cp1252",
+            "PYTHONUTF8": "0",
+            "PYTHONCOERCECLOCALE": "0",
+            "LC_ALL": "C",
+        }
+    )
+    payload = _user_prompt_submit_payload("say \u201chello\u201d \U0001f600")
+    completed_process = subprocess.run(
+        [sys.executable, str(HOOK_SCRIPT_PATH)],
+        input=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        capture_output=True,
+        env=hook_environment,
+        check=False,
+        timeout=60,
+    )
+    assert b"Traceback" not in completed_process.stderr
+    assert b"refused" in completed_process.stdout + completed_process.stderr
+    received_text = (tmp_path / "alpha" / "payload.json").read_text(encoding="ascii")
+    assert json.loads(received_text) == payload
+
+
 def test_should_keep_the_whole_prompt_budget_for_a_late_checkout_prompt_hook(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1236,27 +1269,22 @@ def test_should_keep_the_whole_prompt_budget_for_a_late_checkout_prompt_hook(
         _user_prompt_submit_payload("hello"),
     )
     run_budget = nested_project_hooks.ALL_RUN_BUDGET_SECONDS_BY_EVENT["UserPromptSubmit"]
-    assert list(all_seconds_left) == ["alpha", "beta"]
+    assert sorted(all_seconds_left) == ["alpha", "beta"]
     assert all_seconds_left["beta"] > run_budget * 0.9
 
 
-def test_should_keep_start_headroom_for_each_started_gate_beside_a_late_gate(
+def test_should_keep_the_whole_budget_for_a_late_gate_beside_a_started_gate(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    started_gate_timeout = 5
-    frozen_clock = types.SimpleNamespace(monotonic=lambda: 1000.0)
-    monkeypatch.setattr(nested_project_hooks, "time", frozen_clock)
-    monkeypatch.setattr(hook_time_budget, "time", frozen_clock)
     all_seconds_left = _seconds_left_per_gate(
         tmp_path,
         monkeypatch,
-        {"PreToolUse": [_timed_command_group("Bash", "exit 0", started_gate_timeout)]},
+        {"PreToolUse": [_command_group("Bash", "exit 0")]},
         {"PreToolUse": [_command_group("Bash", "exit 0")]},
         _pre_tool_use_payload("Bash"),
     )
     run_budget = nested_project_hooks.ALL_RUN_BUDGET_SECONDS_BY_EVENT["PreToolUse"]
-    headroom = nested_project_hooks.GATE_START_HEADROOM_SECONDS
-    assert all_seconds_left["beta"] == run_budget - started_gate_timeout - headroom
+    assert all_seconds_left["beta"] > run_budget * 0.9
 
 
 def test_should_run_start_hooks_once_when_a_prompt_arrives_during_startup(

@@ -2,7 +2,7 @@
 """PreToolUse dispatcher that hosts Write, Edit, MultiEdit, and apply_patch blocking hooks.
 
 Reads the tool payload from stdin once, selects the hosted hooks applicable to
-the payload's tool name, runs each hook in-process via runpy in the fixed order
+the payload's tool name, runs each hook in-process in the fixed order
 declared in the constants module, aggregates the results, and emits one deny
 decision when any hook denied (carrying every denying reason) or exits zero to
 allow.
@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import io
 import json
-import runpy
 import sys
 import traceback
 from collections.abc import Callable
@@ -31,6 +30,7 @@ from state_description_blocker import (
 )
 from state_description_blocker import evaluate as evaluate_state_description
 
+from hooks_constants.hosted_hook_runner import run_script_as_main
 from hooks_constants.pre_tool_use_dispatcher_constants import (
     ALL_HOSTED_HOOK_ENTRIES,
     ALLOW_DECISION,
@@ -129,7 +129,7 @@ def run_hosted_hook(
     Sets stdin to a fresh stream over payload_text, sets argv to the hook's own
     script path so a hook that branches on sys.argv (such as code_rules_enforcer's
     --check pre-check mode) reads the same argv it would standalone rather than
-    the dispatcher's, captures stdout into a buffer, runs the hook via runpy
+    the dispatcher's, captures stdout into a buffer, runs the hook
     under __main__, catches SystemExit to read the exit code without ending the
     dispatcher, and catches a non-SystemExit exception to log the crash and
     classify it. Always restores stdin, stdout, and argv in the finally block.
@@ -154,7 +154,7 @@ def run_hosted_hook(
         sys.stdin = io.StringIO(payload_text)
         sys.stdout = captured_output
         sys.argv = [hook_script_path]
-        runpy.run_path(hook_script_path, run_name="__main__")
+        run_script_as_main(hook_script_path)
     except SystemExit as exit_signal:
         raw_code = exit_signal.code
         hook_exit_code = raw_code if isinstance(raw_code, int) else 0
@@ -560,14 +560,14 @@ def _run_one_hosted_hook(
     payload_text: str,
     payload_by_key: dict[str, object],
 ) -> HostedHookResult:
-    """Run one hosted hook either natively or via runpy and return its outcome.
+    """Run one hosted hook either natively or as a script and return its outcome.
 
     Calls the hook's native evaluator in-process when the entry names a native
-    module, otherwise runs the hook script via runpy under __main__.
+    module, otherwise runs the hook script under __main__.
 
     Args:
         each_entry: The hosted hook entry to run.
-        payload_text: The raw JSON payload text to replay to a runpy hook.
+        payload_text: The raw JSON payload text to replay to a script hook.
         payload_by_key: The parsed payload dict to pass to a native evaluator.
 
     Returns:
@@ -588,7 +588,7 @@ def dispatch(
     """Run all applicable hosted hooks and emit one aggregated decision.
 
     Selects the applicable hosted hooks for tool_name, runs each one in-process
-    (natively when the entry names a native module, otherwise via runpy),
+    (natively when the entry names a native module, otherwise as a script),
     aggregates the results, and emits one of four outcomes::
 
         any hook denied                                -> deny JSON object
@@ -597,7 +597,7 @@ def dispatch(
         no hook decided or spoke                       -> no output
 
     Args:
-        payload_text: The raw JSON payload text to replay to each runpy hook.
+        payload_text: The raw JSON payload text to replay to each script hook.
         tool_name: The tool name from the PreToolUse payload.
         payload_by_key: The parsed payload dict to pass to native evaluators.
     """
