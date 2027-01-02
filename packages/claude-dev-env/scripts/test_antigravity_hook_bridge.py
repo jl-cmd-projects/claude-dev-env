@@ -320,7 +320,8 @@ def test_an_mcp_argument_named_cwd_does_not_move_the_hook(
     assert verdict == {"decision": "deny", "reason": tmp_path.name}
 
 
-def test_pre_tool_use_translates_claude_deny_and_allow(
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_pre_tool_use_keeps_a_deny_beside_failing_hooks_and_allows_the_rest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
@@ -347,6 +348,8 @@ def test_pre_tool_use_translates_claude_deny_and_allow(
                             "command": f'"{sys.executable}" "{hook_script}"',
                         },
                         {"type": "command", "command": "echo later note"},
+                        {"type": "command", "command": "printf 'undecodable \\235'"},
+                        {"type": "command", "command": "cannot start\0"},
                     ],
                 }
             ]
@@ -367,7 +370,7 @@ def test_pre_tool_use_translates_claude_deny_and_allow(
         claude_home,
     )
     assert denied == {"decision": "deny", "reason": "blocked command"}
-    assert bridge._drain_advisories("conv-1") == ["later note"]
+    assert bridge._drain_advisories("conv-1") == ["later note", "undecodable \ufffd"]
 
     allowed = bridge.dispatch_antigravity_event(
         "PreToolUse",
@@ -383,32 +386,6 @@ def test_pre_tool_use_translates_claude_deny_and_allow(
         claude_home,
     )
     assert allowed == {"decision": "allow"}
-
-
-@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
-@pytest.mark.parametrize("is_undecodable", [True, False])
-def test_a_later_hook_that_fails_cannot_hide_a_deny(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_undecodable: bool
-) -> None:
-    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
-    home = tmp_path / ".claude"
-    failing_command = "printf 'note \\235\\n'" if is_undecodable else "true\0"
-    all_hooks = [
-        {"type": "command", "command": "echo 'blocked command' >&2; exit 2"},
-        {"type": "command", "command": failing_command},
-    ]
-    _write_settings(home, {"PreToolUse": [{"matcher": "Bash", "hooks": all_hooks}]})
-    verdict = bridge.dispatch_antigravity_event(
-        "PreToolUse",
-        "global",
-        {
-            "conversationId": "conv-1",
-            "workspacePaths": [str(tmp_path)],
-            "toolCall": {"name": "run_command", "args": {"CommandLine": "echo test"}},
-        },
-        home,
-    )
-    assert verdict == {"decision": "deny", "reason": "blocked command"}
 
 
 def test_native_gate_denies_without_a_bash_installation(
