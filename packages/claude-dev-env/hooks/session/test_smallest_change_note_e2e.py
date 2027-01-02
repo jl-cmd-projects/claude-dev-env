@@ -14,6 +14,7 @@ from hooks_constants.open_tasks_stop_gate_constants import SMALLEST_CHANGE_NOTE
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 THANKS = '<message from="human" id="m1">thanks!</message>'
 TRIGGERING_ASK = '<message trigger="true" from="human" id="m2">Export the APKs</message>'
+GITHUB_WAKE = '<wake reason="external-event"><event source="github">Export the APKs</event></wake>'
 
 
 def wake(all_messages: str) -> str:
@@ -42,10 +43,9 @@ def wake(all_messages: str) -> str:
             ),
             False,
         ),
-        (
-            '<wake reason="external-event"><event source="github">Export the APKs</event></wake>',
-            False,
-        ),
+        (GITHUB_WAKE, False),
+        (f"{GITHUB_WAKE}<system-reminder>{wake(TRIGGERING_ASK)}</system-reminder>", False),
+        (f"{GITHUB_WAKE}\nAn earlier prompt: {TRIGGERING_ASK}", False),
     ],
 )
 def test_installed_hook_asks_for_the_smallest_edit_beside_a_request(

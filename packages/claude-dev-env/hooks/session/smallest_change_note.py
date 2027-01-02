@@ -35,10 +35,11 @@ from open_task_asks import is_ask, prompt_without_reminders
 
 def is_thread_ask(prompt_text: str) -> bool:
     """Return True when a ``<wake>`` was sent by a person's message that asks for work."""
-    if not prompt_without_reminders(prompt_text).startswith("<wake"):
+    envelope = prompt_without_reminders(prompt_text).partition("</wake>")[0]
+    if not envelope.startswith("<wake"):
         return False
     all_messages = [
-        each_part.partition(">") for each_part in prompt_text.split(THREAD_MESSAGE_OPENING)[1:]
+        each_part.partition(">") for each_part in envelope.split(THREAD_MESSAGE_OPENING)[1:]
     ]
     all_triggering = [
         each_message
