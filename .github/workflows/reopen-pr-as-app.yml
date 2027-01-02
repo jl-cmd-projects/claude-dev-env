@@ -3,7 +3,7 @@ name: Reopen a pull request as the app
 run-name: "Reopen #${{ github.event.pull_request.number }} as the app"
 
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
 
@@ -51,7 +51,7 @@ jobs:
           fi
           work_folder=$(mktemp -d)
           jq -r --arg old_url "$GITHUB_SERVER_URL/$GH_REPO/pull/$PULL_REQUEST_NUMBER" '
-            (.body // "" | sub("\\s+$"; "")) + "\n\nThis replaces \($old_url), which a personal login opened."' <<< "$view" > "$work_folder/body.md"
+            (.body // "" | sub("\\A\\s*<!-- claude-projects-attribution: [^\n]*-->\\s*"; "") | sub("\\s+$"; "")) + "\n\nThis replaces \($old_url), which a personal login opened."' <<< "$view" > "$work_folder/body.md"
           head_branch=$(jq -r .headRefName <<< "$view")
           base_branch=$(jq -r .baseRefName <<< "$view")
           is_held=$(jq --arg hold "$HOLD_LABEL" 'any(.labels[]; .name == $hold)' <<< "$view")

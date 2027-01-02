@@ -108,6 +108,20 @@ def test_should_close_the_old_one_then_open_the_new_one(tmp_path: Path) -> None:
     assert sent_body.startswith(f"Some $(words) here.\n\nThis replaces {OLD_URL},")
 
 
+def test_should_start_on_an_event_github_runs_in_a_public_repository() -> None:
+    workflow = yaml.load(WORKFLOW_PATH.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+
+    assert workflow["on"] == {"pull_request": {"types": ["opened"]}}
+
+
+def test_should_drop_the_line_that_names_the_personal_login(tmp_path: Path) -> None:
+    marker = '<!-- claude-projects-attribution: {"github_login":"someone"} -->'
+
+    _, _, sent_body = run_replace_step(tmp_path, body=f"{marker}\nSome words here.\n\n{marker}")
+
+    assert sent_body.startswith(f"Some words here.\n\n{marker}\n\nThis replaces {OLD_URL},")
+
+
 def test_should_add_a_sentence_the_required_prose_check_accepts(tmp_path: Path) -> None:
     _, _, sent_body = run_replace_step(tmp_path, body="Some words here.")
 
