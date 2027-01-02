@@ -30,6 +30,7 @@ import {
 } from './install-constants.mjs';
 import { isDirectoryPointerTo } from './publish-directory-pointer.mjs';
 import { resolvePackageManagedDirectory } from './resolve-package-managed-directory.mjs';
+import '../tests/standing-rules-off.mjs';
 
 const THIS_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const INSTALLER_PATH = join(THIS_DIRECTORY, 'install.mjs');

@@ -70,6 +70,12 @@ def test_definition_names_pull_request_housekeeping_asks_as_needless() -> None:
     assert "choosing a merge method the repository or the user already sets" in NEEDLESS_ASK_EXAMPLES
 
 
+def test_definition_names_overriding_a_check_and_a_required_second_branch_as_needless() -> None:
+    assert "overriding a check whose cause is known and can be fixed" in NEEDLESS_ASK_EXAMPLES
+    assert "also when it pushes a second branch" in NEEDLESS_ASK_EXAMPLES
+    assert "push only to its own branch" not in NEEDED_ASK_CRITERIA
+
+
 @pytest.mark.parametrize(
     "file_name",
     [

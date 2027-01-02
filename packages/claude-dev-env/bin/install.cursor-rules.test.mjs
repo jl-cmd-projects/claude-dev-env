@@ -20,6 +20,7 @@ import {
     DEFAULT_CURSOR_DIRECTORY_NAME,
     CURSOR_RULES_DIRECTORY_NAME,
 } from './install-constants.mjs';
+import '../tests/standing-rules-off.mjs';
 
 const THIS_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const INSTALLER_PATH = join(THIS_DIRECTORY, 'install.mjs');

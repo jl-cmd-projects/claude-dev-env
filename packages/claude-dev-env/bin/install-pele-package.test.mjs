@@ -14,6 +14,7 @@ import {
     removePelePackage,
 } from './install-pele-package.mjs';
 import { shouldInstallMarketplacePlugin } from './install-pstack-plugin.mjs';
+import '../tests/standing-rules-off.mjs';
 
 function writeInstalledPele(installDirectory, version) {
     const packageDirectory = join(installDirectory, 'node_modules', PELE_PACKAGE_NAME);
