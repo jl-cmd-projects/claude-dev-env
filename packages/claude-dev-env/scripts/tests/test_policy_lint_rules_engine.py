@@ -102,6 +102,21 @@ def _stable_diagnostics(document: Document) -> tuple[Diagnostic, ...]:
     )
 
 
+def test_rule_whose_accepts_fails_should_not_stop_the_others(tmp_path: Path) -> None:
+    def unreadable_document(document: Document) -> bool:
+        raise OSError(document.path)
+
+    report = _lint_documents(
+        tmp_path,
+        (_source_document("first.py"), _source_document("second.py")),
+        (
+            DocumentRule("broken", _CHANGED_RULE_SETS, unreadable_document, lambda *_: ()),
+            _changed_document_rule("stable", lambda document, _root: _stable_diagnostics(document)),
+        ),
+    )
+    assert (report.executed_rules, report.failed_rules) == (("stable",), ("broken",))
+
+
 def test_line_prefix_message_keeps_real_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

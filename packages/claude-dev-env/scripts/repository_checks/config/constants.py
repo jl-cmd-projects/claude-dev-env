@@ -18,7 +18,9 @@ CHECK_ID_PYTEST_TESTPATHS = "pytest-testpaths"
 CHECK_ID_TRACKED_PERSONAL_DATA = "tracked-secrets"
 CHECK_ID_TRACKED_PRIVATE_TERMS = "tracked-private-terms"
 PRIVATE_TERMS_SKIPPED_FILE_NAME = "CHANGELOG.md"
-ALL_PRIVATE_TERMS_CHECK_FILE_NAMES = ("private_term_constants.py", "private_terms.py")
+ALL_PRIVATE_TERMS_CHECK_FILE_NAMES = (
+    "private_term_constants.py", "private_terms.py", "repository_checks/config/constants.py",
+)
 ALL_CHANGED_SINCE_MAIN_ARGUMENTS = (
     "diff", "--name-only", "--no-renames", "-z", "--merge-base", "refs/remotes/origin/main",
 )

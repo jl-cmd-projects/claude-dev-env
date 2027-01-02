@@ -123,7 +123,12 @@ def test_should_flag_a_repository_another_owner_holds(
 
 @pytest.mark.parametrize(
     ("branch_file", "is_old_file_read"),
-    [("docs/new.md", False), ("scripts/private_terms.py", True)],
+    [
+        ("docs/new.md", False),
+        ("scripts/private_terms.py", True),
+        ("scripts/repository_checks/tracked_private_terms.py", True),
+        ("scripts/repository_checks/config/constants.py", True),
+    ],
 )
 def test_should_read_on_a_branch_only_the_files_main_has_not_checked(
     tmp_path: Path, branch_file: str, is_old_file_read: bool

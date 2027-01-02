@@ -7,6 +7,7 @@ from pathlib import Path
 from .config.constants import (
     ALL_GIT_BLOB_ARGUMENTS,
     ALL_GIT_HEAD_ARGUMENTS,
+    ALL_GIT_SINGLE_BLOB_ARGUMENTS,
     ALL_UNBORN_HEAD_ERROR_FRAGMENTS,
     GIT_BATCH_BLOB_HEADER_PATTERN,
     GIT_ENVIRONMENT_VARIABLE_PREFIX,
@@ -92,11 +93,12 @@ def head_revision(repository_root: Path) -> str | None:
 
 
 def read_blob(
-    blob_batch: subprocess.Popen[bytes], revision: str, relative_path: str
+    repository_root: Path, blob_batch: subprocess.Popen[bytes], revision: str, relative_path: str
 ) -> str | None:
     """Read one Git blob as UTF-8 text.
 
     Args:
+        repository_root: Repository root used as the process directory.
         blob_batch: The process :func:`open_blob_batch` started.
         revision: Commit, tree, or index revision prefix.
         relative_path: Repository-relative path.
@@ -107,7 +109,7 @@ def read_blob(
     Raises:
         GitBlobItemBlocked: If the blob is not UTF-8.
     """
-    blob_bytes = _read_blob_bytes(blob_batch, revision, relative_path)
+    blob_bytes = _read_blob_bytes(repository_root, blob_batch, revision, relative_path)
     if blob_bytes is None:
         return None
     try:
@@ -147,10 +149,15 @@ def _git_subprocess_environment() -> dict[str, str]:
 
 
 def _read_blob_bytes(
-    blob_batch: subprocess.Popen[bytes], revision: str, relative_path: str
+    repository_root: Path, blob_batch: subprocess.Popen[bytes], revision: str, relative_path: str
 ) -> bytes | None:
     blob_name = f"{revision}:{relative_path}"
-    if "\n" in blob_name or blob_batch.stdin is None or blob_batch.stdout is None:
+    if "\n" in blob_name or blob_name.endswith("\r"):
+        try:
+            return git_bytes_for(repository_root, (*ALL_GIT_SINGLE_BLOB_ARGUMENTS, blob_name))
+        except GitSelectionError:
+            return None
+    if blob_batch.stdin is None or blob_batch.stdout is None:
         raise GitSelectionError(f"Git blob name cannot be read: {blob_name}")
     blob_batch.stdin.write(f"{blob_name}\n".encode(UTF8_ENCODING))
     blob_batch.stdin.flush()

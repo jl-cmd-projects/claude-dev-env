@@ -117,7 +117,7 @@ def _run_rules_on_every_core(
         (each_rule, each_document, root)
         for each_document in sorted(document_set.documents, key=lambda document: -len(document.text))
         for each_rule in all_rules
-        if isinstance(each_rule, DocumentRule) and each_rule.accepts(each_document)
+        if isinstance(each_rule, DocumentRule)
     ]
     try:
         pool = ProcessPoolExecutor(mp_context=multiprocessing.get_context(start_method))
@@ -137,7 +137,7 @@ def _run_rules_on_every_core(
 
 def _check_in_worker(check_index: int) -> tuple[Diagnostic, ...]:
     rule, document, root = _all_forked_checks[check_index]
-    return tuple(rule.check(document, root))
+    return tuple(rule.check(document, root)) if rule.accepts(document) else ()
 
 
 def _run_selected_rules(

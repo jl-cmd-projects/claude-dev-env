@@ -669,7 +669,7 @@ def _run_hook_command(
             hook_invocation,
             input=json.dumps(all_stdin_fields),
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             errors="replace",
             timeout=timeout_seconds,
             env=process_env,

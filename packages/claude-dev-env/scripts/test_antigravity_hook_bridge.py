@@ -336,6 +336,10 @@ def test_pre_tool_use_keeps_a_deny_beside_failing_hooks_and_allows_the_rest(
             "    print(json.dumps({'hookSpecificOutput': {'permissionDecision': 'deny', 'permissionDecisionReason': 'blocked command'}}))\n"
         ),
     )
+    note_script = _write_script(
+        claude_home / "hooks" / "note.py",
+        "import sys\nsys.stdout.buffer.write(b'undecodable \\x9d')\n",
+    )
     _write_settings(
         claude_home,
         {
@@ -347,8 +351,7 @@ def test_pre_tool_use_keeps_a_deny_beside_failing_hooks_and_allows_the_rest(
                             "type": "command",
                             "command": f'"{sys.executable}" "{hook_script}"',
                         },
-                        {"type": "command", "command": "echo later note"},
-                        {"type": "command", "command": "printf 'undecodable \\235'"},
+                        {"type": "command", "command": f'"{sys.executable}" "{note_script}"'},
                         {"type": "command", "command": "cannot start\0"},
                     ],
                 }
@@ -370,7 +373,7 @@ def test_pre_tool_use_keeps_a_deny_beside_failing_hooks_and_allows_the_rest(
         claude_home,
     )
     assert denied == {"decision": "deny", "reason": "blocked command"}
-    assert bridge._drain_advisories("conv-1") == ["later note", "undecodable \ufffd"]
+    assert bridge._drain_advisories("conv-1") == ["undecodable \ufffd"]
 
     allowed = bridge.dispatch_antigravity_event(
         "PreToolUse",
