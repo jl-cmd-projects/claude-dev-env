@@ -389,6 +389,41 @@ def test_pre_tool_use_translates_claude_deny_and_allow(
     assert allowed == {"decision": "allow"}
 
 
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+@pytest.mark.parametrize("is_undecodable", [True, False])
+def test_a_later_hook_that_fails_cannot_hide_a_deny(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_undecodable: bool
+) -> None:
+    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
+    home = tmp_path / ".claude"
+    gate = _write_script(
+        home / "hooks" / "gate.py",
+        "import sys\nprint('blocked command', file=sys.stderr)\nsys.exit(2)\n",
+    )
+    noise = _write_script(
+        home / "hooks" / "noise.py",
+        "import sys\nsys.stdout.buffer.write(b'note \\x9d\\n')\n",
+    )
+    noise_command = f'"{sys.executable}" "{noise}"'
+    all_commands = (
+        f'"{sys.executable}" "{gate}"',
+        noise_command if is_undecodable else noise_command + "\0",
+    )
+    all_hooks = [{"type": "command", "command": each} for each in all_commands]
+    _write_settings(home, {"PreToolUse": [{"matcher": "Bash", "hooks": all_hooks}]})
+    verdict = bridge.dispatch_antigravity_event(
+        "PreToolUse",
+        "global",
+        {
+            "conversationId": "conv-1",
+            "workspacePaths": [str(tmp_path)],
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "echo test"}},
+        },
+        home,
+    )
+    assert verdict == {"decision": "deny", "reason": "blocked command"}
+
+
 def test_native_gate_denies_without_a_bash_installation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

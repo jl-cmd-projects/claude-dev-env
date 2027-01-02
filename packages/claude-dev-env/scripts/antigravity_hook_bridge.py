@@ -27,6 +27,7 @@ from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS,
     ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS,
     ALL_MCP_EAGER_GITHUB_PATTERNS,
+    ALL_NO_VERDICT_FIELDS,
     ANTIGRAVITY_GENERIC_TYPE,
     ANTIGRAVITY_HOOK_BRIDGE_ENV,
     ANTIGRAVITY_HOOK_BRIDGE_ENV_VALUE,
@@ -669,6 +670,7 @@ def _run_hook_command(
             input=json.dumps(all_stdin_fields),
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=timeout_seconds,
             env=process_env,
             cwd=run_cwd,
@@ -676,7 +678,7 @@ def _run_hook_command(
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return {"decision": DECISION_ALLOW, "reason": "", "context": ""}
+        return dict(ALL_NO_VERDICT_FIELDS)
     return _parse_hook_verdict(completed.stdout, completed.stderr, completed.returncode)
 
 
@@ -686,7 +688,10 @@ def _run_event_hooks(
     all_tool_names: tuple[str, ...] = (),
     is_wanted: Callable[[str], bool] = bool,
 ) -> list[dict[str, str]]:
-    """Run an event's hooks side by side and return their outcomes in settings order."""
+    """Run an event's hooks side by side and return their outcomes in settings order.
+
+    A hook whose run fails keeps the no-verdict outcome, so it cannot hide another's deny.
+    """
     event, cwd = str(all_stdin_fields["hook_event_name"]), str(all_stdin_fields["cwd"])
     all_threads: list[threading.Thread] = []
     all_outcomes: list[dict[str, str]] = []
@@ -700,7 +705,7 @@ def _run_event_hooks(
         for each_hook in _collect_commands(each_path, event, all_tool_names):
             if is_wanted(each_hook[0]):
                 hook_call = (len(all_outcomes), *each_hook, each_project_dir)
-                all_outcomes.append({})
+                all_outcomes.append(dict(ALL_NO_VERDICT_FIELDS))
                 all_threads.append(threading.Thread(target=run_hook, args=hook_call))
                 all_threads[-1].start()
     for each_thread in all_threads:

@@ -21,6 +21,7 @@ SCOPE_WORKSPACE = "workspace"
 SCOPE_ALL = "all"
 EXIT_CODE_BLOCK = 2
 DECISION_ALLOW = "allow"
+ALL_NO_VERDICT_FIELDS = {"decision": DECISION_ALLOW, "reason": "", "context": ""}
 DECISION_DENY = "deny"
 DECISION_ASK = "ask"
 
