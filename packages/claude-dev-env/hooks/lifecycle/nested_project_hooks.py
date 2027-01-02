@@ -40,7 +40,6 @@ exits 2 with a note to retry, so no gate runs before its checkout's setup.
 
 from __future__ import annotations
 
-import io
 import json
 import os
 import shutil
@@ -164,10 +163,11 @@ def run_nested_hook(
         _write_cut_off_line(nested_hook, NOT_STARTED_OUTCOME)
         return None
     try:
-        completed_process = subprocess.run(
+        return subprocess.run(
             [shell_program, SHELL_COMMAND_FLAG, nested_hook.command],
-            input=payload_text.encode("utf-8", errors="replace"),
+            input=payload_text,
             capture_output=True,
+            text=True,
             cwd=nested_hook.project_directory,
             env=_hook_environment(nested_hook.project_directory, all_extra_variables),
             timeout=timeout_seconds,
@@ -179,16 +179,6 @@ def run_nested_hook(
         return None
     except OSError:
         return None
-    return subprocess.CompletedProcess(
-        completed_process.args,
-        completed_process.returncode,
-        _system_text(completed_process.stdout),
-        _system_text(completed_process.stderr),
-    )
-
-
-def _system_text(output: bytes) -> str:
-    return io.TextIOWrapper(io.BytesIO(output), errors="replace").read()
 
 
 def _write_cut_off_line(nested_hook: NestedHook, outcome: str) -> None:
@@ -481,12 +471,14 @@ def forward_nested_hooks(
             the checkouts beside it, as a cloud thread needs.
 
     Returns:
-        The verdict for Claude Code. An empty pass for an unreadable payload
-        or an event this hook does not forward.
+        The verdict for Claude Code. Each nested hook gets the payload in
+        plain ASCII, which reads the same in every encoding. An empty pass for
+        an unreadable payload or an event this hook does not forward.
     """
     payload = _parsed_hook_output(payload_text)
     if payload is None:
         return HookVerdict(0, "", "")
+    payload_text = json.dumps(payload)
     event_name = payload.get(HOOK_EVENT_NAME_KEY)
     if not isinstance(event_name, str) or event_name not in ALL_MATCH_TARGET_KEYS_BY_EVENT:
         return HookVerdict(0, "", "")

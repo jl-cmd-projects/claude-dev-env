@@ -36,9 +36,13 @@ from dataclasses import dataclass
 from importlib.machinery import SourceFileLoader
 from importlib.util import source_hash
 from types import ModuleType
+from typing import TYPE_CHECKING
 
 from hooks_constants.hosted_hook_runner_constants import BLOCKING_EXIT_CODE
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
+
+if TYPE_CHECKING:
+    from _typeshed import ReadableBuffer
 
 
 @dataclass
@@ -79,7 +83,7 @@ class _ContentCheckedLoader(SourceFileLoader):
     def get_data(self, path: str) -> bytes:
         return super().get_data(self._own_path(path))
 
-    def set_data(self, path: str, data: bytes, *, _mode: int = 0o666) -> None:
+    def set_data(self, path: str, data: ReadableBuffer, *, _mode: int = 0o666) -> None:
         super().set_data(self._own_path(path), data, _mode=_mode)
 
     def _own_path(self, path: str) -> str:

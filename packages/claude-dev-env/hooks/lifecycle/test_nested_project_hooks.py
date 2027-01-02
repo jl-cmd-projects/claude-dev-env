@@ -1219,7 +1219,7 @@ def test_should_run_a_nested_gate_on_any_text_when_the_system_is_not_utf8(
     _make_checkout(
         tmp_path,
         "alpha",
-        {"UserPromptSubmit": [_command_group("", "echo refused >&2; exit 2")]},
+        {"UserPromptSubmit": [_command_group("", "cat > payload.json; echo refused >&2; exit 2")]},
     )
     hook_environment = dict(os.environ)
     hook_environment["CLAUDE_PROJECT_DIR"] = str(tmp_path)
@@ -1242,6 +1242,8 @@ def test_should_run_a_nested_gate_on_any_text_when_the_system_is_not_utf8(
     )
     assert b"Traceback" not in completed_process.stderr
     assert b"refused" in completed_process.stdout + completed_process.stderr
+    received_text = (tmp_path / "alpha" / "payload.json").read_text(encoding="ascii")
+    assert json.loads(received_text) == payload
 
 
 def test_should_keep_the_whole_prompt_budget_for_a_late_checkout_prompt_hook(
