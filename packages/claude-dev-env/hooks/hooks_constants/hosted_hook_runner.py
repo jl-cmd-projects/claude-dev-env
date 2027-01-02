@@ -78,7 +78,7 @@ def run_hook_capturing_output(hook_script_path: str, payload_text: str) -> Hoste
     did_crash = False
     exit_code = 0
     try:
-        sys.stdin = io.StringIO(payload_text)
+        sys.stdin = io.TextIOWrapper(io.BytesIO(payload_text.encode("utf-8", errors="replace")), encoding="utf-8")
         sys.stdout = captured_output
         sys.argv = [hook_script_path]
         runpy.run_path(hook_script_path, run_name="__main__")

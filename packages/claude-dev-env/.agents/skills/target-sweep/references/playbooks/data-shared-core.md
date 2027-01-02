@@ -18,7 +18,7 @@ Apply [../shared-rules.md](../shared-rules.md) and [../inverse-trust-pyramid.md]
 
 - Migrate callers to one canonical API and delete legacy APIs in one wave.
 - Collapse one-caller wrappers, pass-through adapters, and duplicate helpers into one schema/registry.
-- Batch SQL/API (`WHERE id = ANY(...)`, joins); cache parsed metadata by `mtime`/size/hash.
+- Batch SQL/API (`WHERE id = ANY(...)`, joins); parse each input once per run.
 - Delete unused exports, dead constants, and speculative columns before tuning loops.
 
 ## Structural guards

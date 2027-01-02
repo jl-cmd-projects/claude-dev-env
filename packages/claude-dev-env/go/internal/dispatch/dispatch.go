@@ -198,16 +198,12 @@ func promptStartsWithBackgroundEnvelope(prompt string) bool {
 	return false
 }
 
-func (r *Runner) runScript(exe string, scriptRel string, extraArgs []string, payload []byte) HookResult {
-	scriptPath := filepath.Join(r.HooksDir, filepath.FromSlash(scriptRel))
-	if !fileExists(scriptPath) {
-		return HookResult{}
-	}
-	args := make([]string, 0, 1+len(extraArgs))
-	args = append(args, scriptPath)
-	args = append(args, extraArgs...)
-	cmd := exec.Command(exe, args...)
-	daemon.HideSubprocessWindow(cmd)
+func (r *Runner) scriptPath(scriptRel string) string {
+	return filepath.Join(r.HooksDir, filepath.FromSlash(scriptRel))
+}
+
+func (r *Runner) scriptCommand(exe string, scriptRel string, extraArgs []string) *exec.Cmd {
+	cmd := exec.Command(exe, append([]string{r.scriptPath(scriptRel)}, extraArgs...)...)
 	if r.Cwd != "" {
 		cmd.Dir = r.Cwd
 	}
@@ -223,6 +219,51 @@ func (r *Runner) runScript(exe string, scriptRel string, extraArgs []string, pay
 	} else if len(r.Env) > 0 {
 		cmd.Env = baseEnv
 	}
+	return cmd
+}
+
+func (r *Runner) startDetached(call scriptCall, payload []byte) {
+	if !fileExists(r.scriptPath(call.rel)) {
+		return
+	}
+	cmd := r.scriptCommand(call.exe, call.rel, call.extra)
+	daemon.ConfigureDetachedProcess(cmd)
+	stdin, err := cmd.StdinPipe()
+	if err != nil || cmd.Start() != nil {
+		return
+	}
+	_, _ = stdin.Write(payload)
+	_ = stdin.Close()
+	go func() { _ = cmd.Wait() }()
+}
+
+func (r *Runner) runBatch(batch []scriptCall, payload []byte, stopMode string) []HookResult {
+	rels := []string{stopMode}
+	for _, call := range batch {
+		rels = append(rels, call.rel)
+	}
+	res := r.runScript(batch[0].exe, batchHostScript, rels, payload)
+	var entries []struct {
+		Exit   int    `json:"exit"`
+		Stdout string `json:"stdout"`
+	}
+	if json.Unmarshal([]byte(res.Stdout), &entries) != nil || len(entries) == 0 {
+		return nil
+	}
+	results := make([]HookResult, len(entries))
+	for i, entry := range entries {
+		results[i] = HookResult{ExitCode: entry.Exit, Stdout: entry.Stdout}
+	}
+	results[len(results)-1].Stderr = res.Stderr
+	return results
+}
+
+func (r *Runner) runScript(exe string, scriptRel string, extraArgs []string, payload []byte) HookResult {
+	if !fileExists(r.scriptPath(scriptRel)) {
+		return HookResult{}
+	}
+	cmd := r.scriptCommand(exe, scriptRel, extraArgs)
+	daemon.HideSubprocessWindow(cmd)
 	cmd.Stdin = bytes.NewReader(payload)
 	var outBuf, errBuf bytes.Buffer
 	cmd.Stdout = &outBuf
@@ -373,31 +414,6 @@ func aggregateResults(event string, results []HookResult) HookResult {
 	return HookResult{ExitCode: 0, Stdout: string(encoded) + "\n", Stderr: combinedStderr}
 }
 
-func (r *Runner) runList(event string, scripts []struct {
-	exe   string
-	rel   string
-	extra []string
-}, payload []byte, shortCircuitOnDeny bool) HookResult {
-	if len(scripts) == 0 {
-		return HookResult{}
-	}
-	results := make([]HookResult, 0, len(scripts))
-	for _, s := range scripts {
-		res := r.runScript(s.exe, s.rel, s.extra, payload)
-		results = append(results, res)
-		if res.ExitCode == 2 {
-			break
-		}
-		if shortCircuitOnDeny {
-			dec, _, _, _, _, _ := parseHookDecision(res.Stdout)
-			if dec == "deny" || dec == "block" {
-				break
-			}
-		}
-	}
-	return aggregateResults(event, results)
-}
-
 func normalizeEventName(event string) string {
 	switch event {
 	case "preToolUse", "beforeShellExecution":
@@ -439,10 +455,17 @@ func (r *Runner) Dispatch(event string, payloadBytes []byte) HookResult {
 	return r.dispatchClaude(event, payload, payloadBytes)
 }
 
+const batchHostScript = "hook_batch_host.py"
+
 type scriptCall struct {
 	exe   string
 	rel   string
 	extra []string
+}
+
+func (c scriptCall) batchesWith(next scriptCall) bool {
+	return c.exe == next.exe && strings.HasSuffix(c.rel, ".py") && strings.HasSuffix(next.rel, ".py") &&
+		len(c.extra) == 0 && len(next.extra) == 0
 }
 
 func (r *Runner) py(rel string, extra ...string) scriptCall {
@@ -609,7 +632,8 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 				r.py("advisory/owning_pull_request_note.py"),
 			)
 		}
-		if toolName != "Skill" && rePRBabysit.MatchString(toolName) {
+		if toolName != "Skill" && rePRBabysit.MatchString(toolName) &&
+			(toolName != "Read" || strings.Contains(strings.ToLower(stringField(toolInput, "file_path")), "babysit")) {
 			calls = append(calls, r.py("blocking/pr_babysit_model_gate.py"))
 		}
 		if toolName != "SendUserFile" && toolName != "mcp__hearthbot__start_thread_session" && reHandoffPacket.MatchString(toolName) {
@@ -638,7 +662,9 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 		case "Artifact":
 			calls = append(calls, r.py("session/artifact_link_record.py"))
 		case "Bash", "PowerShell":
-			calls = append(calls, r.py("blocking/bash_post_call_dispatcher.py"))
+			if toolName == "PowerShell" || !policy.IsPlainRead(stringField(toolInput, "command")) {
+				calls = append(calls, r.py("blocking/bash_post_call_dispatcher.py"))
+			}
 		}
 		if reOwnedPRPost.MatchString(toolName) {
 			calls = append(calls, r.py("advisory/owned_pr_review_loop.py"), r.py("advisory/cleanup_label.py"))
@@ -689,8 +715,10 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 			r.py("blocking/open_tasks_stop_gate.py"),
 			r.py("blocking/auto_mode_refusal_stop_gate.py"),
 			r.py("blocking/agent_status_refresh_stop_gate.py"),
-			r.py("blocking/turn_review_gate.py"),
 		)
+		if strings.TrimSpace(os.Getenv("CLAUDE_TURN_REVIEW_REPOSITORIES")) != "" {
+			r.startDetached(r.py("blocking/turn_review_gate.py"), raw)
+		}
 		return r.runCalls(event, calls, raw, 1 == 1)
 
 	case "SubagentStop":
@@ -731,10 +759,6 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 		if stringField(payload, "agent_type") == "workflow-subagent" || stringField(payload, "matcher") == "workflow-subagent" {
 			calls = append(calls, r.py("session/skill_loaded_reminder.py"))
 		}
-		return r.runCalls(event, calls, raw, false)
-
-	case "InstructionsLoaded":
-		calls = append(calls, r.py("observability/instructions_loaded_logger.py"))
 		return r.runCalls(event, calls, raw, false)
 
 	case "PermissionDenied":
@@ -816,17 +840,35 @@ func (r *Runner) dispatchCodex(event string, payload map[string]any, raw []byte)
 }
 
 func (r *Runner) runCalls(event string, calls []scriptCall, raw []byte, shortCircuitOnDeny bool) HookResult {
-	wrapped := make([]struct {
-		exe   string
-		rel   string
-		extra []string
-	}, len(calls))
-	for i, c := range calls {
-		wrapped[i].exe = c.exe
-		wrapped[i].rel = c.rel
-		wrapped[i].extra = c.extra
+	stopMode := "run-all"
+	if shortCircuitOnDeny {
+		stopMode = "stop-on-deny"
 	}
-	return r.runList(event, wrapped, raw, shortCircuitOnDeny)
+	canBatch := fileExists(r.scriptPath(batchHostScript))
+	var results []HookResult
+	for start := 0; start < len(calls); {
+		end := start + 1
+		for canBatch && end < len(calls) && calls[start].batchesWith(calls[end]) {
+			end++
+		}
+		var ran []HookResult
+		if end-start > 1 {
+			ran = r.runBatch(calls[start:end], raw, stopMode)
+			canBatch = ran != nil
+		}
+		if ran == nil {
+			end = start + 1
+			ran = []HookResult{r.runScript(calls[start].exe, calls[start].rel, calls[start].extra, raw)}
+		}
+		results = append(results, ran...)
+		start = end
+		last := ran[len(ran)-1]
+		decision, _, _, _, _, _ := parseHookDecision(last.Stdout)
+		if last.ExitCode == 2 || shortCircuitOnDeny && (decision == "deny" || decision == "block") {
+			break
+		}
+	}
+	return aggregateResults(event, results)
 }
 
 func WriteResult(res HookResult, stdout io.Writer, stderr io.Writer) int {

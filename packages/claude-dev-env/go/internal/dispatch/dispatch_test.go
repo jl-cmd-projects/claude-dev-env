@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"cdehooks/internal/policy"
 )
@@ -129,6 +130,7 @@ func TestManagedReadImageUsesSharedPolicy(t *testing.T) {
 
 func TestDispatchCoversRestoredAndPreviouslyMissingEntries(t *testing.T) {
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	t.Setenv("CLAUDE_TURN_REVIEW_REPOSITORIES", "")
 	testBinaryPath, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -166,7 +168,7 @@ func TestDispatchCoversRestoredAndPreviouslyMissingEntries(t *testing.T) {
 		"blocking/open_tasks_stop_gate.py",
 		"blocking/auto_mode_refusal_stop_gate.py",
 		"blocking/agent_status_refresh_stop_gate.py",
-		"blocking/turn_review_gate.py",
+		"blocking/bash_post_call_dispatcher.py",
 	}
 
 	cases := []struct {
@@ -230,6 +232,14 @@ func TestDispatchCoversRestoredAndPreviouslyMissingEntries(t *testing.T) {
 			"blocking/plain_language_post_gate.py",
 		}},
 		{"PreToolUse", `{"tool_name":"mcp__other__noop","tool_input":{}}`, nil},
+		{"PreToolUse", `{"tool_name":"Read","tool_input":{"file_path":"/repo/app.py"}}`, nil},
+		{"PreToolUse", `{"tool_name":"Read","tool_input":{"file_path":"/h/playbooks/Babysit.md"}}`, []string{
+			"blocking/pr_babysit_model_gate.py",
+		}},
+		{"PostToolUse", `{"tool_name":"Bash","tool_input":{"command":"ls | wc -l"}}`, nil},
+		{"PostToolUse", `{"tool_name":"Bash","tool_input":{"command":"touch x"}}`, []string{
+			"blocking/bash_post_call_dispatcher.py",
+		}},
 		{"UserPromptSubmit", `{"prompt":"hello"}`, []string{
 			"blocking/chosen_account_gate.py",
 			"session/tracking_nudge.py",
@@ -243,7 +253,6 @@ func TestDispatchCoversRestoredAndPreviouslyMissingEntries(t *testing.T) {
 			"blocking/open_tasks_stop_gate.py",
 			"blocking/auto_mode_refusal_stop_gate.py",
 			"blocking/agent_status_refresh_stop_gate.py",
-			"blocking/turn_review_gate.py",
 		}},
 	}
 
@@ -471,5 +480,78 @@ func TestIsAntigravityBridgePrefersRequestEnvOverProcessEnv(t *testing.T) {
 	emptyEnvReq := &Runner{}
 	if !emptyEnvReq.isAntigravityBridge() {
 		t.Fatalf("expected empty request env to fall back to process env")
+	}
+}
+
+func writeHooks(t *testing.T, sources map[string]string) *Runner {
+	t.Helper()
+	pythonPath, err := exec.LookPath("python3")
+	if err != nil {
+		if pythonPath, err = exec.LookPath("python"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hooksDir := t.TempDir()
+	for rel, source := range sources {
+		path := filepath.Join(hooksDir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return &Runner{HooksDir: hooksDir, ConfigDir: hooksDir, PythonExe: pythonPath}
+}
+
+const blockingStopHook = `import json; print(json.dumps({"decision": "block", "reason": "from its own process"}))`
+
+func TestStopRunsItsScriptsInOneHost(t *testing.T) {
+	t.Setenv("CLAUDE_TURN_REVIEW_REPOSITORIES", "")
+	runner := writeHooks(t, map[string]string{
+		"blocking/final_reply_gate.py": blockingStopHook,
+		"hook_batch_host.py":           `import json, sys; print(json.dumps([{"exit": 0, "stdout": ""}, {"exit": 0, "stdout": json.dumps({"decision": "block", "reason": " ".join(sys.argv[1:3])})}]))`,
+	})
+	if got := runner.Dispatch("Stop", []byte(`{}`)).Stdout; !strings.Contains(got, "stop-on-deny blocking/final_reply_gate.py") {
+		t.Fatalf("want the host's block, got %q", got)
+	}
+}
+
+func TestStopRunsEachScriptWhenTheHostFails(t *testing.T) {
+	t.Setenv("CLAUDE_TURN_REVIEW_REPOSITORIES", "")
+	runner := writeHooks(t, map[string]string{
+		"blocking/final_reply_gate.py": blockingStopHook,
+		"hook_batch_host.py":           `raise SystemExit(1)`,
+	})
+	if got := runner.Dispatch("Stop", []byte(`{}`)).Stdout; !strings.Contains(got, "from its own process") {
+		t.Fatalf("want the script's own block, got %q", got)
+	}
+}
+
+func TestStopDoesNotWaitForTheTurnReview(t *testing.T) {
+	t.Setenv("CLAUDE_TURN_REVIEW_REPOSITORIES", "acme/widgets")
+	runner := writeHooks(t, map[string]string{
+		"blocking/turn_review_gate.py": `import pathlib, sys, time
+root = pathlib.Path(__file__).parent
+payload = sys.stdin.read()
+while not (root / "release").exists(): time.sleep(0.01)
+(root / "partial").write_text(payload)
+(root / "partial").rename(root / "reviewed")`,
+	})
+	runner.Dispatch("Stop", []byte(`{"session_id":"s"}`))
+	reviewed := filepath.Join(runner.HooksDir, "blocking", "reviewed")
+	if fileExists(reviewed) {
+		t.Fatal("the review ended before the test released it")
+	}
+	if err := os.WriteFile(filepath.Join(runner.HooksDir, "blocking", "release"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); !fileExists(reviewed); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the detached review never finished")
+		}
+	}
+	if payload, _ := os.ReadFile(reviewed); string(payload) != `{"session_id":"s"}` {
+		t.Fatalf("the review read %q", payload)
 	}
 }

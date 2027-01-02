@@ -19,7 +19,8 @@ Apply [../shared-rules.md](../shared-rules.md) and [../inverse-trust-pyramid.md]
 
 - Merge steps via reusable workflows (`binary-optimization-reusable.yml`, `instruction-pairs-reusable.yml`).
 - Collapse hook wrappers: companion `pre_tool_use_gates.py`, `managed_native_hook_launcher.mjs`.
-- Batch GitHub reads with `per_page=100` pagination and scoped fields; cache interpreters/deps by lockfile hash.
+- Batch GitHub reads with `per_page=100` pagination and scoped fields.
+- Drop installs no step uses, then store the rest by lockfile hash.
 - Parallelize independent shards within self-hosted runner and listener headroom.
 
 ## Structural guards

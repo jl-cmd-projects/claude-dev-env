@@ -8,7 +8,8 @@ Runs **both** lanes (speed-focused Pass 1 plus structural consolidation and fres
 2. **Record the baseline.** Capture files in scope, exact per-file line counts (`git diff --numstat`) split into production vs tests, and passing checks. For executable targets, capture a deterministic output parity fixture, time it with interleaved A/B pairs, run a separate profiler, measure the startup and import floor, and name the slowest step.
 3. **Check `origin/main` for shared helpers.** Inspect `origin/main` and sibling PRs or batches for reusable harnesses, wrappers, or boilerplate before editing one target in isolation. Never import unmerged sibling branches.
 4. **Pass 1 — speed and structural consolidation.**
-   - Apply structural swaps aiming for 90% speedup (deterministic replay over OS threads, cached builds or subprocesses, batched I/O, standard library or repository helpers).
+   - List who consumes each result on the hot path. Remove, move out of the loop, or defer work before you speed it up.
+   - Apply structural swaps aiming for 90% speedup (deterministic replay over OS threads, fewer builds and subprocesses, batched I/O, standard library or repository helpers).
    - Collapse fragmented single-caller modules, thin pass-through wrappers, constant-only files, redundant dataclasses, and verbose test fixtures or files in the same first-shot run (merge and parametrize repetitive tests while keeping every behavioral assertion and patching only external boundaries).
    - Never stop after surface trims (dead imports, whitespace, docstring edits, or small helper merges).
 5. **Pass 2 — mandatory fresh-agent ruthless trim.**

@@ -424,6 +424,6 @@ func startDetached(binaryPath string, stateDir string) error {
 	cmd.Stdin = nil
 	cmd.Stdout = nil
 	cmd.Stderr = nil
-	configureDetachedProcess(cmd)
+	ConfigureDetachedProcess(cmd)
 	return cmd.Start()
 }
