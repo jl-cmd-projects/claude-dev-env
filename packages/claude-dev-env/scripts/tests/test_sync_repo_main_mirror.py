@@ -380,6 +380,80 @@ def test_should_fast_forward_a_clean_tree_whose_tip_is_a_second_parent(
     assert _git(mirror_path, "status", "--porcelain") == "?? notes.txt"
 
 
+def test_should_adopt_past_a_line_ending_warning_and_a_locked_branch(
+    tmp_path: Path,
+) -> None:
+    mirror_path, _, _ = _mirror_on_feature_branch_behind_remote(
+        tmp_path, should_advance_remote=False
+    )
+    author_path = tmp_path / "author"
+    _git(mirror_path, "switch", "-q", "main")
+    (author_path / ".gitattributes").write_text(
+        "* text=auto eol=lf\n", encoding="utf-8"
+    )
+    (author_path / "z.txt").write_text("z\n", encoding="utf-8")
+    _git(author_path, "add", "-A")
+    _git(author_path, "commit", "-q", "-m", "attributes")
+    _git(author_path, "push", "-q", "origin", "main")
+    _git(mirror_path, "pull", "-q", "--ff-only", "origin", "main")
+    (author_path / "tracked.txt").write_text("copied\n", encoding="utf-8")
+    _git(author_path, "commit", "-q", "-am", "copied")
+    copied_tip = _git(author_path, "rev-parse", "HEAD")
+    (author_path / "later.txt").write_text("later\n", encoding="utf-8")
+    _git(author_path, "add", "-A")
+    _git(author_path, "commit", "-q", "-m", "not copied yet")
+    _git(author_path, "push", "-q", "origin", "main")
+    (mirror_path / "tracked.txt").write_text("copied\n", encoding="utf-8")
+    (mirror_path / "z.txt").write_bytes(b"edited here\r\n")
+    branch_lock = mirror_path / ".git" / "refs" / "heads" / "main.lock"
+    branch_lock.write_text("", encoding="utf-8")
+    log_path = tmp_path / "sync.log"
+
+    assert (
+        _run_sync(mirror_path, log_path, "-StashDirty", "-Mirror")
+        == _FAILURE_EXIT_CODE
+    )
+    branch_lock.unlink()
+    assert (
+        _run_sync(mirror_path, log_path, "-StashDirty", "-Mirror")
+        == _SUCCESS_EXIT_CODE
+    )
+    assert _git(mirror_path, "rev-parse", "HEAD") == copied_tip
+    assert (mirror_path / "z.txt").read_bytes() == b"edited here\r\n"
+    assert _git(mirror_path, "stash", "list") == ""
+
+
+def test_should_adopt_an_old_tip_that_a_merge_moved_off_the_first_parent_line(
+    tmp_path: Path,
+) -> None:
+    mirror_path, _, _ = _mirror_on_feature_branch_behind_remote(
+        tmp_path, should_advance_remote=False
+    )
+    author_path = tmp_path / "author"
+    _git(mirror_path, "switch", "-q", "main")
+    _git(author_path, "switch", "-q", "-c", "side")
+    (author_path / "side.txt").write_text("side\n", encoding="utf-8")
+    _git(author_path, "add", "-A")
+    _git(author_path, "commit", "-q", "-m", "side")
+    _git(author_path, "switch", "-q", "main")
+    (author_path / "tracked.txt").write_text("copied\n", encoding="utf-8")
+    _git(author_path, "commit", "-q", "-am", "copied")
+    copied_tip = _git(author_path, "rev-parse", "HEAD")
+    (author_path / "tracked.txt").write_text("newest\n", encoding="utf-8")
+    _git(author_path, "commit", "-q", "-am", "newest")
+    _git(author_path, "switch", "-q", "side")
+    _git(author_path, "merge", "-q", "--no-edit", "main")
+    _git(author_path, "push", "-q", "origin", "side:main")
+    (mirror_path / "tracked.txt").write_text("copied\n", encoding="utf-8")
+
+    assert (
+        _run_sync(mirror_path, tmp_path / "sync.log", "-StashDirty", "-Mirror")
+        == _SUCCESS_EXIT_CODE
+    )
+    assert _git(mirror_path, "rev-parse", "HEAD") == copied_tip
+    assert _git(mirror_path, "stash", "list") == ""
+
+
 def _mirror_behind_remote_with_a_copied_file_and_a_deleted_file_left(
     root_path: Path,
 ) -> tuple[Path, str]:
