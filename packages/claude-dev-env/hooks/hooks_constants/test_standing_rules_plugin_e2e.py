@@ -2,7 +2,7 @@
 
 import json
 import os
-import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -21,7 +21,12 @@ def _session_start_output(home_directory: Path) -> str:
         capture_output=True,
         encoding="utf-8",
         check=True,
-        env={**os.environ, "HOME": str(home_directory), "CLAUDE_PLUGIN_ROOT": str(PLUGIN_ROOT)},
+        env={
+            **os.environ,
+            "HOME": str(home_directory),
+            "CLAUDE_CONFIG_DIR": str(home_directory / ".claude"),
+            "CLAUDE_PLUGIN_ROOT": str(PLUGIN_ROOT),
+        },
     ).stdout
 
 
@@ -37,16 +42,23 @@ def test_the_check_runs_on_project_messages_and_on_no_terminal_tool() -> None:
     assert NEEDED_ASK_CRITERIA in hook["prompt"]
 
 
+def _install_guidance(home_directory: Path) -> Path:
+    claude_home = home_directory / ".claude"
+    (claude_home / "rules").mkdir(parents=True)
+    shutil.copy(PACKAGE_ROOT / "rules" / "correction-lens.md", claude_home / "rules")
+    return Path(shutil.copy(PACKAGE_ROOT / "AGENTS.md", claude_home / "CLAUDE.md"))
+
+
 def test_the_principles_match_the_shared_instructions_and_the_correction_rule() -> None:
     shared = (PACKAGE_ROOT / "AGENTS.md").read_text(encoding="utf-8").partition("## Working rules")[0]
     correction_rule = (PACKAGE_ROOT / "rules" / "correction-lens.md").read_text(encoding="utf-8")
-    shared_principles, corrections = PRINCIPLES.split("## Corrections")
-    assert shared_principles == re.sub(r"\[([^\]]+)\]\((?!http)[^)]+\)", r"\1", shared)
-    assert corrections.strip() == correction_rule.partition("\n")[2].partition("**Full text:**")[0].strip()
+    assert PRINCIPLES.strip() == (shared + correction_rule.partition("**Full text:**")[0]).strip()
 
 
-def test_only_a_session_with_no_shared_instructions_gets_the_principles(tmp_path: Path) -> None:
+def test_a_session_gets_the_principles_unless_its_installed_guidance_holds_them(tmp_path: Path) -> None:
     assert _session_start_output(tmp_path) == PRINCIPLES
-    (tmp_path / ".agents").mkdir()
-    (tmp_path / ".agents" / "AGENTS.md").touch()
+    installed_guidance = _install_guidance(tmp_path)
     assert _session_start_output(tmp_path) == ""
+    current_guidance = installed_guidance.read_text(encoding="utf-8")
+    installed_guidance.write_text(current_guidance.replace("**Cut first.**", "**Cut.**"), encoding="utf-8")
+    assert _session_start_output(tmp_path) == PRINCIPLES

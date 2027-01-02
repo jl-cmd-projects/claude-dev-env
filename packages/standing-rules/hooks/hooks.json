@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -e \"$HOME/.agents/AGENTS.md\" ] || cat \"${CLAUDE_PLUGIN_ROOT}/principles.md\""
+            "command": "loaded=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}\"; if cat \"$loaded/CLAUDE.md\" \"$loaded/rules/correction-lens.md\" 2>/dev/null | grep -qvxFf - \"${CLAUDE_PLUGIN_ROOT}/principles.md\"; then cat \"${CLAUDE_PLUGIN_ROOT}/principles.md\"; fi"
           }
         ]
       }

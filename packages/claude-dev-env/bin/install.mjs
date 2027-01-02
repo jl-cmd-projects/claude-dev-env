@@ -3699,10 +3699,13 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         carryReplacedPluginOptions(CLAUDE_HOME, allReplacedSpecs);
         summary.replacedPlugins = removeAndReportRetiredPlugins(allReplacedSpecs);
     }
-    if (!selectedGroups && shouldInstallMarketplacePlugin(SESSION_STRIP_PLUGIN_SPEC)) {
+    const allOwnPluginSpecs = selectedGroups
+        ? []
+        : [SESSION_STRIP_PLUGIN_SPEC, STANDING_RULES_PLUGIN_SPEC]
+            .filter(eachSpec => shouldInstallMarketplacePlugin(eachSpec));
+    if (allOwnPluginSpecs.length > 0) {
         const settingsPath = join(CLAUDE_HOME, SETTINGS_FILE_NAME);
-        const isAutoUpdateOff = isMarketplaceAutoUpdateOff(SESSION_STRIP_PLUGIN_SPEC, settingsPath);
-        const allOwnPluginSpecs = [SESSION_STRIP_PLUGIN_SPEC, STANDING_RULES_PLUGIN_SPEC];
+        const isAutoUpdateOff = isMarketplaceAutoUpdateOff(allOwnPluginSpecs[0], settingsPath);
         const ownMarketplacePlugins = installMarketplacePlugins(allOwnPluginSpecs, {
             claudeRoot: CLAUDE_HOME,
         });
@@ -3710,7 +3713,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         printPluginHostOutcomes(allOwnPluginSpecs, ownMarketplacePlugins);
         if (isAutoUpdateOff || ownMarketplacePlugins.status === 'installed') {
             const { addedKeys } = writeMarketplaceAutoUpdate(
-                SESSION_STRIP_PLUGIN_SPEC,
+                allOwnPluginSpecs[0],
                 settingsPath,
                 !isAutoUpdateOff,
             );
@@ -3719,6 +3722,8 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
                 console.log(`  \u2713 ${settingsPath} (${outcomeLabel}: ${addedKeys.join(', ')})`);
             }
         }
+    }
+    if (allOwnPluginSpecs.includes(SESSION_STRIP_PLUGIN_SPEC)) {
         const antigravitySessionStrip = installAntigravitySessionStripPlugin({
             antigravityConfigDirectory: INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory,
             claudeHomeDirectory: CLAUDE_HOME,
@@ -4554,7 +4559,8 @@ Usage:
   npx ${PACKAGE_NAME} --no-deepstack  Full install without the DeepStack plugin (also CDE_INSTALL_DEEPSTACK=0)
   npx ${PACKAGE_NAME} --no-usage-wrapup  Full install without the usage-wrapup plugin (also CDE_INSTALL_USAGE_WRAPUP=0)
   npx ${PACKAGE_NAME} --no-subagent-models  Full install without the subagent-models plugin (also CDE_INSTALL_SUBAGENT_MODELS=0)
-  npx ${PACKAGE_NAME} --no-session-strip  Full install without the session-strip and standing-rules plugins (also CDE_INSTALL_SESSION_STRIP=0)
+  npx ${PACKAGE_NAME} --no-session-strip  Full install without the session-strip plugin (also CDE_INSTALL_SESSION_STRIP=0)
+  npx ${PACKAGE_NAME} --no-standing-rules  Full install without the standing-rules plugin (also CDE_INSTALL_STANDING_RULES=0)
   npx ${PACKAGE_NAME} --no-security-guidance  Full install without Anthropic's security-guidance plugin (also CDE_INSTALL_SECURITY_GUIDANCE=0)
   npx ${PACKAGE_NAME} --no-pele  Full install without the Pele Mermaid renderer npm package (also CDE_INSTALL_PELE=0)
   npx ${PACKAGE_NAME} --no-ibelick-skills  Full install without the curated ibelick-skills plugin (also CDE_INSTALL_IBELICK_SKILLS=0)

@@ -66,6 +66,7 @@ test('the npm tarball installs matching native hooks and preserves Python result
         CDE_INSTALL_SECURITY_GUIDANCE: '0',
         CDE_INSTALL_IBELICK_SKILLS: '0',
         CDE_INSTALL_SESSION_STRIP: '0',
+        CDE_INSTALL_STANDING_RULES: '0',
         CDE_HOOKS_DAEMON: '0',
         CDE_HOOKS_STATE_DIR: join(scratch, 'state'),
     };

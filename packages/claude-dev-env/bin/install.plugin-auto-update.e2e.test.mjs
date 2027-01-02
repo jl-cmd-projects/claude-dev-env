@@ -175,16 +175,16 @@ for (const canAddAgain of [true, false]) {
     });
 }
 
-test('install without the session strip leaves plugin updates as they were', (context) => {
+test('install without this marketplace\'s plugins leaves plugin updates as they were', (context) => {
     const home = homeWithSettings(context);
 
-    assert.doesNotMatch(home.runInstaller('--no-session-strip'), /plugin auto-update/);
+    assert.doesNotMatch(home.runInstaller('--no-session-strip', '--no-standing-rules'), /plugin auto-update/);
     assert.deepEqual(home.readSettings().extraKnownMarketplaces, { other: OTHER_MARKETPLACE });
 });
 
 test('options of replaced plugin copies move to the replacement, newest first, unless it has its own', (context) => {
     const home = homeWithSettings(context, {
-        CDE_INSTALL_USAGE_WRAPUP: '1', CDE_INSTALL_SUBAGENT_MODELS: '1', CDE_INSTALL_SESSION_STRIP: '0',
+        CDE_INSTALL_USAGE_WRAPUP: '1', CDE_INSTALL_SUBAGENT_MODELS: '1', CDE_INSTALL_SESSION_STRIP: '0', CDE_INSTALL_STANDING_RULES: '0',
     });
     const configsByOldCopy = {
         'subagent-models@claude-dev-env': { options: { effort: 'low' } },

@@ -62,6 +62,8 @@ export const STANDING_RULES_PLUGIN_SPEC = Object.freeze({
     name: 'standing-rules',
     label: 'Standing-rules',
     pluginIdentifier: 'standing-rules@claude-dev-env',
+    optOutFlag: '--no-standing-rules',
+    optOutVariable: 'CDE_INSTALL_STANDING_RULES',
 });
 
 /**

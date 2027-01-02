@@ -65,7 +65,7 @@ function finishInstaller(homeDirectory, extraArguments, extraEnvironment, onWait
         CLAUDE_CONFIG_DIR: undefined,
         LLM_SETTINGS_PROFILES_ROOT: undefined,
         ...Object.fromEntries(
-            ['PSTACK', 'DEEPSTACK', 'PELE', 'USAGE_WRAPUP', 'SUBAGENT_MODELS', 'SECURITY_GUIDANCE', 'IBELICK_SKILLS', 'SESSION_STRIP']
+            ['PSTACK', 'DEEPSTACK', 'PELE', 'USAGE_WRAPUP', 'SUBAGENT_MODELS', 'SECURITY_GUIDANCE', 'IBELICK_SKILLS', 'SESSION_STRIP', 'STANDING_RULES']
                 .map(eachName => [`CDE_INSTALL_${eachName}`, '0']),
         ),
         HOME: homeDirectory,
