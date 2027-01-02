@@ -6,9 +6,10 @@ import subprocess
 import types
 from collections.abc import Callable, Iterable
 from pathlib import Path, PurePosixPath
+from unittest.mock import Mock
 
 import pytest
-from policy_lint import adapters
+from policy_lint import adapters, engine
 from policy_lint.config.constants import INCOMPLETE_EXIT_CODE
 from policy_lint.engine import _runtime_document_set, lint
 from policy_lint.model import (
@@ -349,9 +350,11 @@ def test_unlocated_finding_survives_changed_line_filter(tmp_path: Path) -> None:
     assert lint_report.diagnostics[0].location is None
 
 
+@pytest.mark.parametrize("pool_factory", [engine.ProcessPoolExecutor, Mock(side_effect=OSError)])
 def test_failed_adapter_rolls_back_continues_and_exits_incomplete(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pool_factory: Callable[..., object]
 ) -> None:
+    monkeypatch.setattr(engine, "ProcessPoolExecutor", pool_factory)
     repository_root = tmp_path.resolve()
     all_documents = (
         _source_document("pkg/first.py"),

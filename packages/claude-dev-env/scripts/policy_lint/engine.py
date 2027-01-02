@@ -119,7 +119,11 @@ def _run_rules_on_every_core(
         for each_rule in all_rules
         if isinstance(each_rule, DocumentRule) and each_rule.accepts(each_document)
     ]
-    with ProcessPoolExecutor(mp_context=multiprocessing.get_context(start_method)) as executor:
+    try:
+        pool = ProcessPoolExecutor(mp_context=multiprocessing.get_context(start_method))
+    except OSError:
+        return _run_selected_rules(all_rules, document_set)
+    with pool as executor:
         _future_by_check.update(
             ((each_rule.rule_id, each_document), executor.submit(_check_in_worker, each_index))
             for each_index, (each_rule, each_document, _) in enumerate(_all_forked_checks)
@@ -128,6 +132,7 @@ def _run_rules_on_every_core(
             return _run_selected_rules(all_rules, document_set)
         finally:
             _future_by_check.clear()
+            _all_forked_checks.clear()
 
 
 def _check_in_worker(check_index: int) -> tuple[Diagnostic, ...]:

@@ -3445,7 +3445,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
                     const destPath = join(destDir, ruleFile);
                     mkdirSync(dirname(destPath), { recursive: true });
                     const existed = existsSync(destPath);
-                    copyFileSync(sourcePath, destPath);
+                    copyFileWhenDifferent(sourcePath, destPath);
                     allInstalledFiles.push(destPath);
                     if (existed) { rulesUpdated++; } else { rulesCreated++; }
                     console.log(`  ${existed ? '\u21bb' : '\u2713'} ${join(directory, ruleFile)} (${existed ? 'updated' : 'new'})`);

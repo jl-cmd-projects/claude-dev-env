@@ -139,7 +139,7 @@ test('a Claude refresh error printed on standard output still triggers the rebui
     assert.ok(runner.calls.some(call => call.commandArguments.includes('uninstall')));
 });
 
-function claudeHomeHoldingPstack(context, { isEnabled = true, installFolder = '', cloneFolder = '' } = {}) {
+function claudeHomeHoldingPstack(context, { isEnabled = true, isDeclared = true, installFolder = '', cloneFolder = '' } = {}) {
     const claudeRoot = mkdtempSync(join(tmpdir(), 'held-pstack-'));
     context.after(() => rmSync(claudeRoot, { recursive: true, force: true }));
     mkdirSync(join(claudeRoot, 'plugins'));
@@ -151,7 +151,7 @@ function claudeHomeHoldingPstack(context, { isEnabled = true, installFolder = ''
         plugins: { [PSTACK_PLUGIN_IDENTIFIER]: [{ scope: 'user', installPath: join(claudeRoot, installFolder) }] },
     }));
     writeFileSync(join(claudeRoot, 'settings.json'), JSON.stringify({
-        extraKnownMarketplaces: { 'pstack-claude': { source } },
+        extraKnownMarketplaces: isDeclared ? { 'pstack-claude': { source } } : {},
         enabledPlugins: { [PSTACK_PLUGIN_IDENTIFIER]: isEnabled },
     }));
     return claudeRoot;
@@ -162,7 +162,10 @@ for (const [situation, home, expectedCommands] of [
     ['turned the plugin off', { isEnabled: false },
         ['marketplace update', `install ${PSTACK_PLUGIN_IDENTIFIER}`, `update ${PSTACK_PLUGIN_IDENTIFIER}`]],
     ['lacks the plugin', { installFolder: 'gone' }, ['marketplace update', `install ${PSTACK_PLUGIN_IDENTIFIER}`]],
-    ['lost the marketplace clone', { cloneFolder: 'gone' }, ['marketplace add', `update ${PSTACK_PLUGIN_IDENTIFIER}`]],
+    ['does not declare the marketplace in its settings', { isDeclared: false },
+        ['marketplace add', 'marketplace update', `update ${PSTACK_PLUGIN_IDENTIFIER}`]],
+    ['lost the marketplace clone', { cloneFolder: 'gone' },
+        ['marketplace add', 'marketplace update', `update ${PSTACK_PLUGIN_IDENTIFIER}`]],
 ]) {
     test(`a Claude home that ${situation} runs only the commands it needs`, (context) => {
         const runner = recordingRunner();

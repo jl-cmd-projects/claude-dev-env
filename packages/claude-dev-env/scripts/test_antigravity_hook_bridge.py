@@ -335,6 +335,10 @@ def test_pre_tool_use_translates_claude_deny_and_allow(
             "    print(json.dumps({'hookSpecificOutput': {'permissionDecision': 'deny', 'permissionDecisionReason': 'blocked command'}}))\n"
         ),
     )
+    note_script = _write_script(
+        claude_home / "hooks" / "note.py",
+        "print('{\"hookSpecificOutput\": {\"additionalContext\": \"later note\"}}')\n",
+    )
     _write_settings(
         claude_home,
         {
@@ -344,8 +348,9 @@ def test_pre_tool_use_translates_claude_deny_and_allow(
                     "hooks": [
                         {
                             "type": "command",
-                            "command": f'"{sys.executable}" "{hook_script}"',
+                            "command": f'"{sys.executable}" "{each_script}"',
                         }
+                        for each_script in (hook_script, note_script)
                     ],
                 }
             ]
@@ -366,6 +371,7 @@ def test_pre_tool_use_translates_claude_deny_and_allow(
         claude_home,
     )
     assert denied == {"decision": "deny", "reason": "blocked command"}
+    assert bridge._drain_advisories("conv-1") == ["later note"]
 
     allowed = bridge.dispatch_antigravity_event(
         "PreToolUse",

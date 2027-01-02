@@ -602,7 +602,7 @@ function failedCommandOutcome(allSpecs, host, homeDirectory, executable, command
  * A marketplace clone or plugin copy the run has just fetched is already the
  * newest, and one already recorded gains nothing from an add::
  *
- *     marketplace recorded -> update    marketplace missing -> add
+ *     marketplace recorded -> update    marketplace missing -> add    half recorded -> add, update
  *     plugin enabled -> update    plugin disabled -> install, update    plugin missing -> install
  */
 function neededRefreshCommands({ marketplaceName, marketplaceRepository }, allRefreshCommands, claudeRoot) {
@@ -613,17 +613,16 @@ function neededRefreshCommands({ marketplaceName, marketplaceRepository }, allRe
     const isRecorded = [knownEntry, settings.extraKnownMarketplaces?.[marketplaceName]]
         .every(eachEntry => eachEntry?.source?.repo === marketplaceRepository)
         && existsSync(knownEntry.installLocation ?? '');
-    const unneededMarketplaceVerb = isRecorded ? 'add' : 'update';
     const isInstalled = identifier => holdsInstalledCopy(claudeRoot, identifier);
     return allRefreshCommands.filter(([, verb, target]) => {
-        if (verb === 'marketplace') return target !== unneededMarketplaceVerb;
+        if (verb === 'marketplace') return target === 'add' ? !isRecorded : Boolean(knownEntry);
         if (verb === 'install') return !isInstalled(target) || settings.enabledPlugins?.[target] !== true;
         return isInstalled(target);
     });
 }
 
-function refreshInPlace(plan, executable, commandEnvironment, runCommand) {
-    for (const commandArguments of plan.refreshCommands) {
+function refreshInPlace(allRefreshCommands, executable, commandEnvironment, runCommand) {
+    for (const commandArguments of allRefreshCommands) {
         const outcome = runCommand(executable, [...commandArguments], {
             environment: commandEnvironment,
         });
@@ -836,7 +835,7 @@ function installForHost(allRequestedSpecs, host, homeDirectory, environment, run
     }
     if (plan.refreshCommands.length > 0) {
         const refreshCommands = neededRefreshCommands(allSpecs[0], plan.refreshCommands, homeDirectory);
-        const refreshOutcome = refreshInPlace({ refreshCommands }, executable, commandEnvironment, runCommand);
+        const refreshOutcome = refreshInPlace(refreshCommands, executable, commandEnvironment, runCommand);
         if (refreshOutcome.state === 'absent') return absentHostOutcome(allSpecs, host, executable);
         if (refreshOutcome.state === 'refreshed') {
             return installedHostOutcome(allSpecs, host, homeDirectory, executable, commandEnvironment, runCommand);
@@ -846,9 +845,9 @@ function installForHost(allRequestedSpecs, host, homeDirectory, environment, run
         const sourceMismatchOnAdd = refreshOutcome.commandArguments === plan.refreshCommands[0]
             && MARKETPLACE_SOURCE_MISMATCH_PATTERN.test(refreshOutput);
         if (marketplaceIsShared && sourceMismatchOnAdd) {
-            const knownMarketplacePlan = { ...plan, refreshCommands: plan.refreshCommands.slice(1) };
+            const allCommandsAfterAdd = plan.refreshCommands.slice(1);
             const knownMarketplaceOutcome = refreshInPlace(
-                knownMarketplacePlan, executable, commandEnvironment, runCommand,
+                allCommandsAfterAdd, executable, commandEnvironment, runCommand,
             );
             if (knownMarketplaceOutcome.state === 'refreshed') {
                 return installedHostOutcome(allSpecs, host, homeDirectory, executable, commandEnvironment, runCommand);

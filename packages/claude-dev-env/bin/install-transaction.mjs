@@ -255,7 +255,7 @@ export function capturePriorInstallSnapshot(input) {
             allPackedContents.push(content);
             return { ...entry, start: packedLength, end: packedLength += content.length };
         });
-    writeFileSync(join(journalRoot, FILES_PACK_NAME), Buffer.concat(allPackedContents));
+    writeFile(join(journalRoot, FILES_PACK_NAME), Buffer.concat(allPackedContents));
 
     const meta = {
         managedRoot: input.managedRoot,
@@ -415,6 +415,7 @@ function cleanupAbsentPriorEntry(entryPath, hasPriorLink, lstat, resolvePhysical
 export function restorePriorInstallSnapshot(snapshot, options = {}) {
     const io = options.io || {};
     const copyFile = io.copyFileSync || copyFileSync;
+    const writeFile = io.writeFileSync || writeFileSync;
     const mkdir = io.mkdirSync || mkdirSync;
     const unlink = io.unlinkSync || unlinkSync;
     const readlink = io.readlinkSync || readlinkSync;
@@ -455,7 +456,7 @@ export function restorePriorInstallSnapshot(snapshot, options = {}) {
         if (eachEntry.kind === ENTRY_KIND_FILE) {
             if (!isBlockedBySymlink) {
                 mkdir(dirname(eachEntry.absolutePath), { recursive: true });
-                writeFileSync(eachEntry.absolutePath, packedFiles.subarray(eachEntry.start, eachEntry.end));
+                writeFile(eachEntry.absolutePath, packedFiles.subarray(eachEntry.start, eachEntry.end));
                 chmodSync(eachEntry.absolutePath, eachEntry.mode);
             }
         } else if (eachEntry.kind === ENTRY_KIND_SYMLINK && eachEntry.linkTarget) {

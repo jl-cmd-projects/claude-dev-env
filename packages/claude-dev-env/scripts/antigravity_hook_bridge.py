@@ -1183,8 +1183,8 @@ def _dispatch_pre_invocation(
         for each_outcome in _run_event_hooks(
             all_sources,
             claude_payload,
-            is_wanted=lambda each_command: is_silence_turn
-            in (None, "background_silence_prompt.py" in each_command),
+            is_wanted=lambda each_command: is_silence_turn is None
+            or is_silence_turn == ("background_silence_prompt.py" in each_command),
         ):
             if each_outcome["decision"] == "deny":
                 return {
@@ -1232,8 +1232,7 @@ def _dispatch_pre_tool_use(
             str(claude_payload["transcript_path"])
         )
     candidates = (claude_name, raw_name) if raw_name != claude_name else (claude_name,)
-    ask_reason = ""
-    for each_outcome in _run_event_hooks(
+    all_outcomes = _run_event_hooks(
         all_sources,
         claude_payload,
         candidates,
@@ -1241,7 +1240,12 @@ def _dispatch_pre_tool_use(
             each_skipped in each_command
             for each_skipped in ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS
         ),
-    ):
+    )
+    for each_outcome in all_outcomes:
+        if each_outcome["context"]:
+            _append_advisory(conversation_id, each_outcome["context"])
+    ask_reason = ""
+    for each_outcome in all_outcomes:
         if each_outcome["decision"] == "deny":
             return {
                 "decision": "deny",
@@ -1249,8 +1253,6 @@ def _dispatch_pre_tool_use(
             }
         if each_outcome["decision"] == "ask" and not ask_reason:
             ask_reason = each_outcome["reason"] or "Confirmation required by hook."
-        if each_outcome["context"]:
-            _append_advisory(conversation_id, each_outcome["context"])
     if ask_reason:
         return {"decision": "ask", "reason": ask_reason}
     return {"decision": "allow"}

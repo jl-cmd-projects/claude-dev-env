@@ -28,6 +28,9 @@ on:
       - published
       - edited
   merge_group:
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -39,7 +42,7 @@ concurrency:
 jobs:
   scan:
     name: Private terms
-    if: github.event_name != 'merge_group'
+    if: github.event_name != 'merge_group' && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -60,3 +63,17 @@ jobs:
             commit_range_arguments=(--commit-range "${BASE_SHA}..${HEAD_SHA}")
           fi
           python3 packages/claude-dev-env/scripts/private_term_scan.py --event-path "${GITHUB_EVENT_PATH}" "${commit_range_arguments[@]}"
+
+  tree:
+    name: Private terms in every file on main
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check repository policy on every tracked file
+        run: python3 packages/claude-dev-env/scripts/repository_policy.py
