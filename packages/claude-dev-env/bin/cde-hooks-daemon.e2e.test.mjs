@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -44,6 +45,22 @@ test('cde-hooks daemon serves call, ping, attack blocks, and honest commands end
         const ping = spawnSync(binaryPath, ['ping', '--state-dir', stateDir], { encoding: 'utf8' });
         assert.equal(ping.status, 0);
         assert.equal(ping.stdout.trim(), 'pong');
+
+        if (process.platform !== 'win32') {
+            const endpointPath = join(stateDir, 'endpoint.json');
+            const daemonPid = () => JSON.parse(readFileSync(endpointPath, 'utf8')).pid;
+            const retiredPid = daemonPid();
+            const retire = spawn(binaryPath, ['retire', '--state-dir', stateDir], { stdio: 'ignore' });
+            try {
+                for (let waits = 0; existsSync(endpointPath) && waits < 300; waits++) await setTimeout(10);
+                callDaemon('claude', 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } });
+                assert.notEqual(daemonPid(), retiredPid);
+                assert.ok(process.kill(retiredPid, 0), 'the retired daemon closed at once');
+            } finally {
+                retire.kill();
+                process.kill(retiredPid);
+            }
+        }
 
         const blockedDelete = callDaemon('claude', 'PreToolUse', {
             hook_event_name: 'PreToolUse',

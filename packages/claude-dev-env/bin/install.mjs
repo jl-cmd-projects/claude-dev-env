@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, copyFileSync, unlinkSync, rmSync, rmdirSync, renameSync, realpathSync, lstatSync, statSync, constants as filesystemConstants } from 'node:fs';
 import { join, dirname, resolve, relative, basename, isAbsolute, extname, sep } from 'node:path';
 import { homedir } from 'node:os';
-import { execSync, execFileSync, spawnSync } from 'node:child_process';
+import { execSync, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import {
@@ -3836,6 +3836,11 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
             const groupCount = mergeHooks(sourceRoot, pythonCommand, sourceNativeHookBinary);
             totalHookGroups += groupCount;
             totalCodexHookGroups += mergeCodexHooks(sourceRoot, pythonCommand, sourceNativeHookBinary);
+        }
+        if (nativeHookBinary) {
+            spawn(nativeHookBinary.path, ['retire'], { detached: true, stdio: 'ignore', windowsHide: true })
+                .on('error', error => console.warn(`  The running hook program was not handed over (${error.message}).`))
+                .unref();
         }
         const useDaemonHooks = process.env.CDE_HOOKS_DAEMON !== '0' && Boolean(nativeHookBinary?.path);
         const antigravityPythonCommand = process.platform === 'win32'

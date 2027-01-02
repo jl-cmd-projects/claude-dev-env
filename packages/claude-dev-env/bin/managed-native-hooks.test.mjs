@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, s
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { PACKAGE_ROOT, scratchHomeEnvironment } from '../scripts/ci/scratch-home-install.mjs';
 import {
     cursorDaemonHooks,
@@ -42,7 +43,7 @@ test('an incompatible npm binary leaves the managed Python path available', t =>
     assert.equal(existsSync(join(hooksDirectory, `cde-hooks${extension}`)), false);
 });
 
-test('the npm tarball installs matching native hooks and preserves Python results', { skip: !existsSync(packedBinaryPath) }, t => {
+test('the npm tarball installs matching native hooks and preserves Python results', { skip: !existsSync(packedBinaryPath) }, async t => {
     const scratch = mkdtempSync(join(tmpdir(), 'cde-native-hooks-'));
     t.after(() => rmSync(scratch, { recursive: true, force: true }));
     const home = join(scratch, "user's home");
@@ -66,7 +67,11 @@ test('the npm tarball installs matching native hooks and preserves Python result
         CDE_INSTALL_IBELICK_SKILLS: '0',
         CDE_INSTALL_SESSION_STRIP: '0',
         CDE_HOOKS_DAEMON: '0',
+        CDE_HOOKS_STATE_DIR: join(scratch, 'state'),
     };
+    const runningDaemonEndpoint = join(env.CDE_HOOKS_STATE_DIR, 'endpoint.json');
+    mkdirSync(env.CDE_HOOKS_STATE_DIR);
+    writeFileSync(runningDaemonEndpoint, '{}');
     const packed = checkedRun('npm pack --json', [], {
         cwd: PACKAGE_ROOT,
         shell: true,
@@ -78,6 +83,8 @@ test('the npm tarball installs matching native hooks and preserves Python result
     const installer = join(scratch, 'package', 'bin', 'install.mjs');
     const run = (executable, args, options = {}) => checkedRun(executable, args, { cwd: home, env, ...options });
     run(process.execPath, [installer]);
+    for (let waits = 0; existsSync(runningDaemonEndpoint) && waits < 300; waits++) await setTimeout(10);
+    assert.equal(existsSync(runningDaemonEndpoint), false);
 
     const claudeHome = join(home, '.claude');
     const installedBinary = join(claudeHome, 'hooks', `cde-hooks${extension}`);
