@@ -67,10 +67,6 @@
   - Good: `useEffect(() => { fetchData(userId) }, [userId])`
   - Use ESLint exhaustive-deps rule
 
-- **Create new functions in render without useCallback** - Memoize callbacks passed to children
-  - Bad: `<Child onClick={() => handleClick(id)} />`
-  - Good: `const handleChildClick = useCallback(() => handleClick(id), [id])`
-
 - **Overuse useMemo/useCallback** - Only optimize when needed
   - Memoization has cost; don't wrap everything
   - Profile first, then optimize specific bottlenecks
