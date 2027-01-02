@@ -10,6 +10,7 @@ from dev_env_scripts_constants.private_term_constants import (
     PRIVATE_TERM_MESSAGE_TEMPLATE,
 )
 from policy_lint.config import constants as policy_constants
+from policy_lint.selection_git import GitSelectionError, git_bytes_for, split_nul_tokens
 from private_terms import private_term_line_numbers
 
 from repository_checks.config import constants as repository_constants
@@ -35,10 +36,32 @@ def _is_owned_by_private_organization(repository_root: Path) -> bool:
     return bool(private_term_line_numbers(owner_name, ALL_PRIVATE_TERM_DIGESTS))
 
 
+def _paths_main_has_not_checked(
+    repository_root: Path, all_tracked_paths: Sequence[str]
+) -> Sequence[str]:
+    """Return the tracked paths this check has still to read.
+
+    The run on main reads every file, so a branch reads only what it changed::
+
+        branch that edits docs/notes.md             -> docs/notes.md
+        branch that edits this check or its digests -> every path
+        only deleted files, no change since main, or no origin/main -> every path
+    """
+    all_arguments = repository_constants.ALL_CHANGED_SINCE_MAIN_ARGUMENTS
+    try:
+        all_changed_paths = split_nul_tokens(git_bytes_for(repository_root, all_arguments))
+    except GitSelectionError:
+        return all_tracked_paths
+    all_check_files = repository_constants.ALL_PRIVATE_TERMS_CHECK_FILE_NAMES
+    if any(each_path.endswith(all_check_files) for each_path in all_changed_paths):
+        return all_tracked_paths
+    return sorted({*all_changed_paths}.intersection(all_tracked_paths)) or all_tracked_paths
+
+
 def collect_tracked_private_term_findings(
     repository_root: Path, all_tracked_paths: Sequence[str]
 ) -> list[RepositoryFinding]:
-    """Return one finding for each tracked line that names a private organization.
+    """Return one finding for each line of a file to check that names a private organization.
 
     Args:
         repository_root: Git repository root.
@@ -54,7 +77,9 @@ def collect_tracked_private_term_findings(
     if _is_owned_by_private_organization(repository_root):
         return []
     all_findings: list[RepositoryFinding] = []
-    for each_relative_path in all_tracked_paths:
+    for each_relative_path in _paths_main_has_not_checked(
+        repository_root, all_tracked_paths
+    ):
         if (
             Path(each_relative_path).name
             == repository_constants.PRIVATE_TERMS_SKIPPED_FILE_NAME

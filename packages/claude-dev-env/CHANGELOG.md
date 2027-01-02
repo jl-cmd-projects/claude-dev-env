@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.246.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.246.1...claude-dev-env-v8.246.2) (2027-01-02)
+
+
+### Performance
+
+* cut code check, private name scan and install time ([#3521](https://github.com/jl-cmd-projects/claude-dev-env/issues/3521)) ([6a589ff](https://github.com/jl-cmd-projects/claude-dev-env/commit/6a589ffcc41ea3d149ef22cdb652047dad8ea6d7))
+
 ## [8.246.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.246.0...claude-dev-env-v8.246.1) (2027-01-02)
 
 

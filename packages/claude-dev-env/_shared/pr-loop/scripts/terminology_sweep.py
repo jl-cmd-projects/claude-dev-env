@@ -915,6 +915,8 @@ def _strict_terminology_findings(
 ) -> list[str]:
     diff_process = _run_strict_git(repository_root, all_diff_arguments)
     _raise_for_git_failure(diff_process, GIT_DIFF_OPERATION)
+    if not sweep_diff(diff_process.stdout):
+        return []
     all_added_names = _identifier_names_on_added_code_lines(diff_process.stdout)
     preexisting_tuples = frozenset(
         _identifier_token_tuple(each_name)
@@ -950,7 +952,7 @@ def staged_terminology_findings(repository_root: Path) -> list[str]:
         env=repository_environment(),
         creationflags=hidden_window_creation_flags(),
     )
-    if diff_process.returncode != 0:
+    if diff_process.returncode != 0 or not sweep_diff(diff_process.stdout):
         return []
     all_added_names = _identifier_names_on_added_code_lines(diff_process.stdout)
     preexisting_tuples = frozenset(

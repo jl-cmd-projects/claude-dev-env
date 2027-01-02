@@ -346,6 +346,16 @@ def test_staged_terminology_findings_flags_staged_prose(tmp_path: Path) -> None:
     assert any("premium-request" in each_finding for each_finding in findings)
 
 
+def test_a_staged_diff_with_no_near_miss_looks_up_no_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sweep_module, "_strict_base_tree_names", None)
+    _init_git_repository(tmp_path)
+    _write_repository_text(tmp_path, "quota.py", "premium_request = 5\n")
+    _run_repository_git(tmp_path, ["git", "add", "-A"])
+    assert strict_staged_terminology_findings(tmp_path) == []
+
+
 def test_staged_terminology_findings_empty_when_clean(tmp_path: Path) -> None:
     _init_git_repository(tmp_path)
     (tmp_path / "README.md").write_text("Nothing notable here.\n", encoding="utf-8")

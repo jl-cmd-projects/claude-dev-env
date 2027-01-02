@@ -365,13 +365,13 @@ def _is_unpaired_production(
         return False
     if not production_document.text.strip():
         return False
+    if _has_changed_test(production_path, all_changed_test_paths):
+        return False
     if _is_constants_only_python_document(production_document, load_module):
         return False
     if _is_docstring_only_python_document(production_document):
         return False
-    if _is_import_and_keyword_addition_python_document(production_document):
-        return False
-    return not _has_changed_test(production_path, all_changed_test_paths)
+    return not _is_import_and_keyword_addition_python_document(production_document)
 
 
 def _changed_test_paths(document_set: DocumentSet) -> frozenset[PurePosixPath]:
