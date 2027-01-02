@@ -42,6 +42,18 @@ def test_captures_stdout_from_a_printing_hook(tmp_path: Path) -> None:
     assert hook_run.did_crash is False
 
 
+def test_compiles_an_unchanged_script_once_and_a_changed_script_again(tmp_path: Path) -> None:
+    """The second run reads saved bytecode, and an edit replaces it."""
+    probe_path = _write_probe(tmp_path, "print(__name__)\n")
+    assert run_hook_capturing_output(probe_path, "{}").captured_stdout == "__main__\n"
+    (bytecode_path,) = (tmp_path / "__pycache__").iterdir()
+    saved_at = bytecode_path.stat().st_mtime_ns
+    run_hook_capturing_output(probe_path, "{}")
+    assert bytecode_path.stat().st_mtime_ns == saved_at
+    _write_probe(tmp_path, "print('changed')\n")
+    assert run_hook_capturing_output(probe_path, "{}").captured_stdout == "changed\n"
+
+
 def test_hook_reads_the_swapped_stdin(tmp_path: Path) -> None:
     """A hook reading stdin sees the payload the runner replays."""
     probe_path = _write_probe(

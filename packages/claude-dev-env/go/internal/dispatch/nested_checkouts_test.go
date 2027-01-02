@@ -28,7 +28,9 @@ func TestNeedsNestedToolHooks(t *testing.T) {
 	writeTestFile(t, filepath.Join(homeDir, ".claude", "state", "nested-project-hooks", "started", "alpha.reported"), "")
 	bashOnly := `{"hooks":{"PreToolUse":[{"matcher":"Bash|Edit","hooks":[{"type":"command","command":"x"}]}]}}`
 	everyTool := `{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"x"}]}]}}`
-	lookahead := `{"hooks":{"PreToolUse":[{"matcher":"(?!Bash).*","hooks":[{"type":"command","command":"x"}]}]}}`
+	lookbehind := `{"hooks":{"PreToolUse":[{"matcher":"(?<=x)Bash","hooks":[{"type":"command","command":"x"}]}]}}`
+
+	lookahead := `{"hooks":{"PreToolUse":[{"matcher":"mcp__(?!a__(?:b|c)$).*__(b|c)","hooks":[{"type":"command","command":"x"}]}]}}`
 
 	for _, each := range []struct {
 		name, settings, session, tool, project string
@@ -38,7 +40,9 @@ func TestNeedsNestedToolHooks(t *testing.T) {
 		{"matcher selects the tool", bashOnly, "started", "Edit", parentDir, true},
 		{"matcher needs the whole name", bashOnly, "started", "BashOutput", parentDir, false},
 		{"absent matcher selects every tool", everyTool, "started", "Read", parentDir, true},
-		{"pattern only Python reads", lookahead, "started", "Read", parentDir, true},
+		{"pattern only Python reads", lookbehind, "started", "Read", parentDir, true},
+		{"lookahead that cannot select the tool", lookahead, "started", "Read", parentDir, false},
+		{"lookahead that can select the tool", lookahead, "started", "mcp__d__b", parentDir, true},
 		{"unreadable settings", "{", "started", "Read", parentDir, true},
 		{"checkout setup not reported", bashOnly, "fresh", "Read", parentDir, true},
 		{"no session id", bashOnly, "", "Read", parentDir, true},

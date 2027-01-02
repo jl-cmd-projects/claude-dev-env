@@ -7,6 +7,8 @@ import (
 	"regexp"
 )
 
+var reNegativeLookahead = regexp.MustCompile(`\(\?!(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)`)
+
 type projectSettings struct {
 	Hooks map[string][]struct {
 		Matcher json.RawMessage   `json:"matcher"`
@@ -67,6 +69,7 @@ func matcherSelects(rawMatcher json.RawMessage, toolName string) bool {
 	if json.Unmarshal(rawMatcher, &matcher) != nil || matcher == "" || matcher == "*" {
 		return 1 == 1
 	}
-	pattern, err := regexp.Compile(`^(?:` + matcher + `)$`)
+	widerMatcher := reNegativeLookahead.ReplaceAllString(matcher, "")
+	pattern, err := regexp.Compile(`^(?:` + widerMatcher + `)$`)
 	return err != nil || pattern.MatchString(toolName)
 }

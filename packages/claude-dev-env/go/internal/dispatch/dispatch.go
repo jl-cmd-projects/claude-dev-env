@@ -636,7 +636,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 		if reVerifyBeforeAct.MatchString(toolName) {
 			calls = append(calls, r.py("blocking/verify_before_acting.py"))
 		}
-		if stringField(payload, "agent_id") == "" && !stepNotesEnabled(r.ConfigDir) && fileExists(stringField(payload, "transcript_path")) {
+		if stringField(payload, "agent_id") == "" && !stepNotesEnabled(r.ConfigDir) && fileExists(stringField(payload, "transcript_path")) && !isSilentCall(stringField(payload, "transcript_path"), stringField(payload, "tool_use_id")) {
 			calls = append(calls, r.py("advisory/chat_note_reminder.py"))
 		}
 		return r.runCalls(event, calls, raw, false)
