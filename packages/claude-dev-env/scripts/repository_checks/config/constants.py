@@ -18,6 +18,7 @@ CHECK_ID_PYTEST_TESTPATHS = "pytest-testpaths"
 CHECK_ID_TRACKED_PERSONAL_DATA = "tracked-secrets"
 CHECK_ID_TRACKED_PRIVATE_TERMS = "tracked-private-terms"
 PRIVATE_TERMS_SKIPPED_FILE_NAME = "CHANGELOG.md"
+PRIVATE_TERMS_REPOSITORY_SLUG = "jl-cmd-projects/claude-dev-env"
 ALL_PRIVATE_TERMS_CHECK_FILE_NAMES = (
     "private_term_constants.py", "private_terms.py", "repository_checks/config/constants.py",
 )

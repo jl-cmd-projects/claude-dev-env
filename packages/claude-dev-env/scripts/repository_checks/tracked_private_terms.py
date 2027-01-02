@@ -29,9 +29,7 @@ def _read_text_or_none(absolute_path: Path) -> str | None:
         return None
 
 
-def _is_owned_by_private_organization(repository_root: Path) -> bool:
-    exemption = load_hooks_module(repository_constants.REPOSITORY_EXEMPTION_MODULE_NAME)
-    origin_slug = exemption.repository_origin_slug(repository_root)
+def _is_owned_by_private_organization(origin_slug: str | None) -> bool:
     if origin_slug is None:
         return False
     owner_name = origin_slug.split(policy_constants.PATH_SEPARATOR)[0]
@@ -39,18 +37,21 @@ def _is_owned_by_private_organization(repository_root: Path) -> bool:
 
 
 def _paths_main_has_not_checked(
-    repository_root: Path, all_tracked_paths: Sequence[str]
+    repository_root: Path, origin_slug: str | None, all_tracked_paths: Sequence[str]
 ) -> Sequence[str]:
     """Return the tracked paths this check has still to read.
 
     Only this check's own repository scans every push to main, so a branch there
-    reads what it changed, and any other repository reads every path::
+    reads what it changed, and any other repository, a fork too, reads every path::
 
         branch that edits docs/notes.md             -> docs/notes.md
         branch that edits this check or its digests -> every path
         only deleted files, no change since main, or no origin/main -> every path
     """
-    if repository_root.resolve() not in _ALL_REPOSITORIES_SCANNED_ON_MAIN:
+    if (
+        origin_slug != repository_constants.PRIVATE_TERMS_REPOSITORY_SLUG
+        or repository_root.resolve() not in _ALL_REPOSITORIES_SCANNED_ON_MAIN
+    ):
         return all_tracked_paths
     all_arguments = repository_constants.ALL_CHANGED_SINCE_MAIN_ARGUMENTS
     try:
@@ -79,11 +80,13 @@ def collect_tracked_private_term_findings(
         A file named CHANGELOG.md is skipped, since release automation writes
         it from commit subjects and history keeps it.
     """
-    if _is_owned_by_private_organization(repository_root):
+    exemption = load_hooks_module(repository_constants.REPOSITORY_EXEMPTION_MODULE_NAME)
+    origin_slug = exemption.repository_origin_slug(repository_root)
+    if _is_owned_by_private_organization(origin_slug):
         return []
     all_findings: list[RepositoryFinding] = []
     for each_relative_path in _paths_main_has_not_checked(
-        repository_root, all_tracked_paths
+        repository_root, origin_slug, all_tracked_paths
     ):
         if (
             Path(each_relative_path).name

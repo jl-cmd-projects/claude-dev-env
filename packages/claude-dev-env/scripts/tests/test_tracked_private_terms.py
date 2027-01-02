@@ -23,6 +23,7 @@ if str(_TESTS_DIRECTORY) not in sys.path:
 from repository_policy_test_support import (
     commit_tracked_files,
     initialize_repository,
+    run_git,
     run_policy,
     write_text,
 )
@@ -139,6 +140,8 @@ def test_should_read_on_a_branch_only_the_files_main_has_not_checked(
     all_scanned = [repository_root.resolve()]
     monkeypatch.setattr(tracked_private_terms, "_ALL_REPOSITORIES_SCANNED_ON_MAIN", all_scanned)
     initialize_repository(repository_root)
+    upstream_url = "https://github.com/jl-cmd-projects/claude-dev-env.git"
+    run_git(repository_root, ("remote", "add", "origin", upstream_url))
     write_text(repository_root / "docs" / "old.md", "Built by Acme Widgets.\n")
     commit_tracked_files(repository_root)
     subprocess.run(
@@ -154,5 +157,9 @@ def test_should_read_on_a_branch_only_the_files_main_has_not_checked(
     assert exit_code == FINDINGS_EXIT_CODE
     assert f"{branch_file}:" in branch_text
     assert ("docs/old.md:" in branch_text) is is_old_file_read
+    fork_url = upstream_url.replace("jl-cmd-projects", "someone")
+    run_git(repository_root, ("remote", "set-url", "origin", fork_url))
+    assert "docs/old.md:" in run_policy(repository_root)[1]
+    run_git(repository_root, ("remote", "set-url", "origin", upstream_url))
     all_scanned.clear()
     assert "docs/old.md:" in run_policy(repository_root)[1]
