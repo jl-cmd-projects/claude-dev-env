@@ -403,3 +403,36 @@ def test_runtime_document_set_keeps_base_revision_for_base_selection(
     )
     runtime_document_set = _runtime_document_set(document_set)
     assert runtime_document_set.base_revision == "abc123def"
+
+
+def test_several_documents_keep_every_finding_and_failed_rule(tmp_path: Path) -> None:
+    def name_document(
+        document: Document, repository_root: Path
+    ) -> tuple[Diagnostic, ...]:
+        del repository_root
+        return (
+            Diagnostic(
+                "named",
+                Severity.ERROR,
+                document.path.as_posix(),
+                Location(document.path, 1),
+            ),
+        )
+
+    def fail_second_document(
+        document: Document, repository_root: Path
+    ) -> tuple[Diagnostic, ...]:
+        if document.path.name == "b.py":
+            raise ValueError("unreadable")
+        return name_document(document, repository_root)
+
+    report = _lint_documents(
+        tmp_path,
+        (_source_document("pkg/b.py"), _source_document("pkg/a.py")),
+        (
+            _changed_document_rule("named", name_document),
+            _changed_document_rule("broken", fail_second_document),
+        ),
+    )
+    assert [each.message for each in report.diagnostics] == ["pkg/a.py", "pkg/b.py"]
+    assert (report.executed_rules, report.failed_rules) == (("named",), ("broken",))

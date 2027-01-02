@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import multiprocessing
+import sys
 from collections.abc import Iterable, Sequence
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
 from .config.constants import (
+    ALL_FORK_PLATFORMS,
     ARCHIVED_AUDIT_RUBRICS_DIRECTORY_NAME,
     ARCHIVED_HOOKS_DIRECTORY_NAME,
     ARCHIVED_SKILLS_DIRECTORY_NAME,
+    FORK_START_METHOD,
 )
 from .model import (
     ChangeSetRule,
@@ -22,6 +28,8 @@ from .model import (
 )
 from .registry import default_registry, selected_rules
 from .selection import select_documents
+
+_shared_rule_by_id: dict[str, DocumentRule] = {}
 
 
 def lint(
@@ -46,7 +54,7 @@ def lint(
         tuple(all_registry) if all_registry is not None else default_registry()
     )
     selected = selected_rules(candidate_rules, request.rule_sets)
-    all_diagnostics, executed, failed, skipped = _run_selected_rules(
+    all_diagnostics, executed, failed, skipped = _run_rules_on_every_core(
         selected, document_set
     )
     return LintReport(
@@ -97,6 +105,59 @@ def _runtime_document_set(document_set: DocumentSet) -> DocumentSet:
         all_renamed_paths,
         document_set.base_revision,
     )
+
+
+def _run_rules_on_every_core(
+    all_rules: tuple[Rule, ...], document_set: DocumentSet
+) -> tuple[list[Diagnostic], tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    if len(document_set.documents) <= 1 or sys.platform not in ALL_FORK_PLATFORMS:
+        return _run_selected_rules(all_rules, document_set)
+    _shared_rule_by_id.update(
+        (each_rule.rule_id, each_rule)
+        for each_rule in all_rules
+        if isinstance(each_rule, DocumentRule)
+    )
+    with ProcessPoolExecutor(
+        mp_context=multiprocessing.get_context(FORK_START_METHOD)
+    ) as executor:
+        return _run_selected_rules(
+            _rules_reading_workers(executor, all_rules, document_set), document_set
+        )
+
+
+def _rules_reading_workers(
+    executor: ProcessPoolExecutor,
+    all_rules: tuple[Rule, ...],
+    document_set: DocumentSet,
+) -> tuple[Rule, ...]:
+    root = document_set.repository_root.resolve()
+    future_by_check = {
+        (each_rule.rule_id, each_document): executor.submit(
+            _check_in_worker, each_rule.rule_id, each_document, root
+        )
+        for each_document in sorted(
+            document_set.documents, key=lambda document: -len(document.text)
+        )
+        for each_rule in all_rules
+        if isinstance(each_rule, DocumentRule) and each_rule.accepts(each_document)
+    }
+    return tuple(
+        replace(
+            each_rule,
+            check=lambda document, _root, rule_id=each_rule.rule_id: future_by_check[
+                rule_id, document
+            ].result(),
+        )
+        if isinstance(each_rule, DocumentRule)
+        else each_rule
+        for each_rule in all_rules
+    )
+
+
+def _check_in_worker(
+    rule_id: str, document: Document, resolved_repository_root: Path
+) -> tuple[Diagnostic, ...]:
+    return tuple(_shared_rule_by_id[rule_id].check(document, resolved_repository_root))
 
 
 def _run_selected_rules(
