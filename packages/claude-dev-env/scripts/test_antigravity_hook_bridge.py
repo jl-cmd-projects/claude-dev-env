@@ -320,7 +320,6 @@ def test_an_mcp_argument_named_cwd_does_not_move_the_hook(
     assert verdict == {"decision": "deny", "reason": tmp_path.name}
 
 
-@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
 def test_pre_tool_use_keeps_a_deny_beside_failing_hooks_and_allows_the_rest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

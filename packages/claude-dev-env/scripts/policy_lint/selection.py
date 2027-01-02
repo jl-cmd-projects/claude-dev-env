@@ -243,11 +243,9 @@ def _change_document(
     is_rename = status[:1] == "R"
     prior_text = None
     if base_revision is not None and status not in {"A", "C"}:
-        prior_text = read_blob(repository_root, blob_batch, base_revision, old_path)
+        prior_text = read_blob(blob_batch, base_revision, old_path)
     if is_staged:
-        current_text = read_blob(
-            repository_root, blob_batch, constants.GIT_INDEX_REFERENCE_PREFIX, new_path
-        )
+        current_text = read_blob(blob_batch, constants.GIT_INDEX_REFERENCE_PREFIX, new_path)
     else:
         current_text = _optional_worktree_text(repository_root, new_path)
     if current_text is None:

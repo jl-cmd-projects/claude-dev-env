@@ -220,7 +220,7 @@ def test_staged_missing_non_delete_blob_should_raise(
 def test_git_blob_unexpected_failure_should_raise(tmp_path: Path) -> None:
     with selection_git.open_blob_batch(tmp_path) as blob_batch:
         with pytest.raises(selection_git.GitSelectionError, match="blob read failed"):
-            selection_git.read_blob(tmp_path, blob_batch, "HEAD", "file.py")
+            selection_git.read_blob(blob_batch, "HEAD", "file.py")
 
 
 @pytest.mark.parametrize("file_name", ["two\nlines.py", "return.py\r"])
@@ -233,8 +233,7 @@ def test_git_blob_named_with_a_line_break_should_be_read(tmp_path: Path, file_na
         input=f"100644 blob {blob}\t{file_name}\0".encode(), capture_output=True, check=True,
     ).stdout.decode().strip()
     with selection_git.open_blob_batch(repository_root) as blob_batch:
-        blob_text = selection_git.read_blob(repository_root, blob_batch, tree, file_name)
-    assert blob_text == "committed\n"
+        assert selection_git.read_blob(blob_batch, tree, file_name) == "committed\n"
 
 
 def test_unborn_repository_head_should_return_none(tmp_path: Path) -> None:

@@ -3,7 +3,8 @@ from __future__ import annotations
 import multiprocessing
 import sys
 from collections.abc import Iterable, Sequence
-from concurrent.futures import Future, ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
 from .config.constants import (
@@ -28,7 +29,6 @@ from .registry import default_registry, selected_rules
 from .selection import select_documents
 
 _all_forked_checks: list[tuple[DocumentRule, Document, Path]] = []
-_future_by_check: dict[tuple[str, Document], Future[tuple[Diagnostic, ...]]] = {}
 
 
 def lint(
@@ -123,16 +123,18 @@ def _run_rules_on_every_core(
         pool = ProcessPoolExecutor(mp_context=multiprocessing.get_context(start_method))
     except OSError:
         return _run_selected_rules(all_rules, document_set)
-    with pool as executor:
-        _future_by_check.update(
-            ((each_rule.rule_id, each_document), executor.submit(_check_in_worker, each_index))
+    with pool:
+        future_by_check = {
+            (each_rule.rule_id, each_document): pool.submit(_check_in_worker, each_index)
             for each_index, (each_rule, each_document, _) in enumerate(_all_forked_checks)
-        )
-        try:
-            return _run_selected_rules(all_rules, document_set)
-        finally:
-            _future_by_check.clear()
-            _all_forked_checks.clear()
+        }
+
+        def with_forked_check(rule: Rule) -> Rule:
+            if not isinstance(rule, DocumentRule):
+                return rule
+            return replace(rule, check=lambda document, _: future_by_check[rule.rule_id, document].result())
+
+        return _run_selected_rules(tuple(map(with_forked_check, all_rules)), document_set)
 
 
 def _check_in_worker(check_index: int) -> tuple[Diagnostic, ...]:
@@ -260,10 +262,9 @@ def _run_document_rule(
         all_skipped_rules.append(rule.rule_id)
         return
     for each_document in all_documents:
-        future = _future_by_check.get((rule.rule_id, each_document))
         all_diagnostics.extend(
             _scoped_diagnostics(
-                future.result() if future else rule.check(each_document, resolved_repository_root),
+                rule.check(each_document, resolved_repository_root),
                 each_document,
             )
         )

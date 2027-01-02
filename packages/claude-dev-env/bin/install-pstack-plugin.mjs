@@ -621,8 +621,8 @@ function neededRefreshCommands({ marketplaceName, marketplaceRepository }, allRe
     });
 }
 
-function refreshInPlace(allRefreshCommands, executable, commandEnvironment, runCommand) {
-    for (const commandArguments of allRefreshCommands) {
+function refreshInPlace(plan, executable, commandEnvironment, runCommand) {
+    for (const commandArguments of plan.refreshCommands) {
         const outcome = runCommand(executable, [...commandArguments], {
             environment: commandEnvironment,
         });
@@ -834,8 +834,8 @@ function installForHost(allRequestedSpecs, host, homeDirectory, environment, run
         removeStaleMarketplaceClone(staleCloneDirectory(homeDirectory, allSpecs[0]));
     }
     if (plan.refreshCommands.length > 0) {
-        const refreshCommands = neededRefreshCommands(allSpecs[0], plan.refreshCommands, homeDirectory);
-        const refreshOutcome = refreshInPlace(refreshCommands, executable, commandEnvironment, runCommand);
+        const neededPlan = { refreshCommands: neededRefreshCommands(allSpecs[0], plan.refreshCommands, homeDirectory) };
+        const refreshOutcome = refreshInPlace(neededPlan, executable, commandEnvironment, runCommand);
         if (refreshOutcome.state === 'absent') return absentHostOutcome(allSpecs, host, executable);
         if (refreshOutcome.state === 'refreshed') {
             return installedHostOutcome(allSpecs, host, homeDirectory, executable, commandEnvironment, runCommand);
@@ -845,9 +845,9 @@ function installForHost(allRequestedSpecs, host, homeDirectory, environment, run
         const sourceMismatchOnAdd = refreshOutcome.commandArguments === plan.refreshCommands[0]
             && MARKETPLACE_SOURCE_MISMATCH_PATTERN.test(refreshOutput);
         if (marketplaceIsShared && sourceMismatchOnAdd) {
-            const allCommandsAfterAdd = plan.refreshCommands.slice(1);
+            const knownMarketplacePlan = { ...plan, refreshCommands: plan.refreshCommands.slice(1) };
             const knownMarketplaceOutcome = refreshInPlace(
-                allCommandsAfterAdd, executable, commandEnvironment, runCommand,
+                knownMarketplacePlan, executable, commandEnvironment, runCommand,
             );
             if (knownMarketplaceOutcome.state === 'refreshed') {
                 return installedHostOutcome(allSpecs, host, homeDirectory, executable, commandEnvironment, runCommand);

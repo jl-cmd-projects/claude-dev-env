@@ -11,8 +11,8 @@ import re
 import subprocess
 import sys
 import tempfile
-import threading
 from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from io import DEFAULT_BUFFER_SIZE
 from pathlib import Path
 
@@ -27,7 +27,6 @@ from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS,
     ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS,
     ALL_MCP_EAGER_GITHUB_PATTERNS,
-    ALL_NO_VERDICT_FIELDS,
     ANTIGRAVITY_GENERIC_TYPE,
     ANTIGRAVITY_HOOK_BRIDGE_ENV,
     ANTIGRAVITY_HOOK_BRIDGE_ENV_VALUE,
@@ -677,9 +676,9 @@ def _run_hook_command(
             check=False,
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return dict(ALL_NO_VERDICT_FIELDS)
-    return _parse_hook_verdict(completed.stdout, completed.stderr, completed.returncode)
+        return _parse_hook_verdict(completed.stdout, completed.stderr, completed.returncode)
+    except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired):
+        return {"decision": DECISION_ALLOW, "reason": "", "context": ""}
 
 
 def _run_event_hooks(
@@ -688,10 +687,7 @@ def _run_event_hooks(
     all_tool_names: tuple[str, ...] = (),
     is_wanted: Callable[[str], bool] = bool,
 ) -> list[dict[str, str]]:
-    """Run an event's hooks side by side and return their outcomes in settings order.
-
-    A hook whose run fails keeps the no-verdict outcome, so it cannot hide another's deny.
-    """
+    """Run an event's hooks side by side and return their outcomes in settings order."""
     event, cwd = str(all_stdin_fields["hook_event_name"]), str(all_stdin_fields["cwd"])
     all_calls = [
         (*each_hook, all_stdin_fields, each_project_dir, cwd)
@@ -699,19 +695,8 @@ def _run_event_hooks(
         for each_hook in _collect_commands(each_path, event, all_tool_names)
         if is_wanted(each_hook[0])
     ]
-    all_outcomes = [ALL_NO_VERDICT_FIELDS] * len(all_calls)
-
-    def run_hook(index: int) -> None:
-        all_outcomes[index] = _run_hook_command(*all_calls[index])
-
-    all_threads = [
-        threading.Thread(target=run_hook, args=(each_index,)) for each_index in range(len(all_calls))
-    ]
-    for each_thread in all_threads:
-        each_thread.start()
-    for each_thread in all_threads:
-        each_thread.join()
-    return all_outcomes
+    with ThreadPoolExecutor(len(all_calls) or 1) as pool:
+        return list(pool.map(lambda each_call: _run_hook_command(*each_call), all_calls))
 
 
 def _base_claude_payload(
@@ -1193,15 +1178,9 @@ def _dispatch_pre_invocation(
             or is_silence_turn == ("background_silence_prompt.py" in each_command),
         ):
             if each_outcome["decision"] == "deny":
+                message = {"userMessage": each_outcome["reason"] or "Prompt blocked by hook."}
                 return {
-                    "injectSteps": [
-                        {
-                            "errorMessage": {
-                                "userMessage": each_outcome["reason"]
-                                or "Prompt blocked by hook."
-                            }
-                        }
-                    ],
+                    "injectSteps": [{"errorMessage": message}],
                     "terminationBehavior": "terminate",
                 }
             if each_outcome["context"]:
@@ -1248,19 +1227,13 @@ def _dispatch_pre_tool_use(
         ),
     )
     for each_outcome in all_outcomes:
-        if each_outcome["context"]:
-            _append_advisory(conversation_id, each_outcome["context"])
-    ask_reason = ""
-    for each_outcome in all_outcomes:
-        if each_outcome["decision"] == "deny":
-            return {
-                "decision": "deny",
-                "reason": each_outcome["reason"] or "Blocked by hook.",
-            }
-        if each_outcome["decision"] == "ask" and not ask_reason:
-            ask_reason = each_outcome["reason"] or "Confirmation required by hook."
-    if ask_reason:
-        return {"decision": "ask", "reason": ask_reason}
+        _append_advisory(conversation_id, each_outcome["context"])
+    for each_decision, each_fallback in (
+        ("deny", "Blocked by hook."), ("ask", "Confirmation required by hook."),
+    ):
+        for each_outcome in all_outcomes:
+            if each_outcome["decision"] == each_decision:
+                return {"decision": each_decision, "reason": each_outcome["reason"] or each_fallback}
     return {"decision": "allow"}
 
 
@@ -1286,9 +1259,8 @@ def _dispatch_post_tool_use(
         claude_payload["error"] = error_text
     candidates = (claude_name, raw_name) if raw_name != claude_name else (claude_name,)
     for each_outcome in _run_event_hooks(all_sources, claude_payload, candidates):
-        if each_outcome["context"]:
-            _append_advisory(conversation_id, each_outcome["context"])
-        if each_outcome["decision"] == "deny" and each_outcome["reason"]:
+        _append_advisory(conversation_id, each_outcome["context"])
+        if each_outcome["decision"] == "deny":
             _append_advisory(conversation_id, each_outcome["reason"])
     return {}
 
@@ -1311,10 +1283,7 @@ def _dispatch_stop(
     )
     for each_outcome in _run_event_hooks(all_sources, claude_payload):
         if each_outcome["decision"] == "deny":
-            return {
-                "decision": "continue",
-                "reason": each_outcome["reason"] or "Stop blocked by hook.",
-            }
+            return {"decision": "continue", "reason": each_outcome["reason"] or "Stop blocked by hook."}
     return {"decision": "allow"}
 
 
