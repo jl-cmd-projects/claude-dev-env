@@ -235,19 +235,30 @@ OUTSIDE_CALLERS_PACKAGE_PATH = "packages/claude-dev-env"
 OUTSIDE_CALLERS_LIST_PATH = f"{OUTSIDE_CALLERS_PACKAGE_PATH}/scripts/outside-callers.json"
 OUTSIDE_CALLERS_FILES_KEY = "files"
 OUTSIDE_CALLERS_MESSAGE = (
-    "{name} {reason}, and code outside this repository uses this file. Keep the"
-    " old form working beside the new one. To retire it, move its callers, then"
-    f" edit {OUTSIDE_CALLERS_LIST_PATH} in a change of its own that merges first."
+    "{text}, and code outside this repository uses this file. Keep the old form"
+    " working beside the new one. To retire it, move its callers first. Then, in"
+    ' a change of its own that merges before this one, add "{text}" to this'
+    f" file's list in {OUTSIDE_CALLERS_LIST_PATH}, or drop the file there to"
+    " retire all of it."
 )
+FUTURE_MODULE = "__future__"
 CONSTRUCTOR_NAME = "__init__"
-ALL_BOUND_PARAMETER_NAMES = frozenset({"self", "cls"})
+CLASS_PARAMETER = "cls"
+ALL_BOUND_NAMES = frozenset({"self", CLASS_PARAMETER})
+SETTER_PATTERN = re.compile(r"\.(?:setter|deleter)$")
 RECORD_MARKER_PATTERN = re.compile(r"(?:\w+\.)*(?:dataclass|NamedTuple)(?:\(|$)")
-ALL_BLOCK_FIELDS = ("body", "orelse", "handlers")
-EXTRA_POSITIONAL = "*args"
-EXTRA_KEYWORD = "**kwargs"
-AWAIT = "await"
-ALL_NEVER_ABSORBED_NAMES = frozenset({EXTRA_POSITIONAL, AWAIT})
+KEYWORD_ONLY = "kw_only=True"
+NOT_PASSED_PATTERN = re.compile(r"\bClassVar\b|\binit=False\b")
+REQUIRED_FIELD_PATTERN = re.compile(r"^[^=]*$|= (?:\w+\.)*field\((?!.*\bdefault)")
+ALL_PROPERTY_MARKERS = frozenset({"property", "cached_property", "functools.cached_property"})
+PLAIN_CALL = "a plain call"
+AWAITED_CALL = "an awaited call"
+PLAIN_READ = "a read without a call"
+EXTRA_POSITIONAL = "extra positional arguments"
+EXTRA_KEYWORD = "extra named arguments"
 ADD_ARGUMENT_METHOD = "add_argument"
+ADD_PARSER_METHOD = "add_parser"
+ALL_COMMAND_LINE_METHODS = frozenset({ADD_ARGUMENT_METHOD, ADD_PARSER_METHOD})
 REQUIRED_FLAG = "required=True"
 
 CONTEXT_BUDGET_RULE_ID = "context-budget"

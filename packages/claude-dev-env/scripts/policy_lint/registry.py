@@ -180,7 +180,7 @@ def default_registry() -> tuple[model.Rule, ...]:
         model.ChangeSetRule(
             constants.OUTSIDE_CALLERS_RULE_ID,
             frozenset({"changed"}),
-            frozenset({model.SelectionKind.STAGED, model.SelectionKind.BASE}),
+            frozenset({model.SelectionKind.BASE}),
             public_surface.outside_caller_diagnostics,
         ),
         model.RepositoryRule(
