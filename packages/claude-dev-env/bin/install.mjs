@@ -3998,11 +3998,12 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         const agentsHubDest = join(AGENTS_HOME, 'AGENTS.md');
         const claudeHubDest = join(CLAUDE_HOME, 'CLAUDE.md');
         const sheetImportLine = existsSync(join(CLAUDE_HOME, CLAUDE_PSTACK_SHEET_NAME))
-            ? `@${CLAUDE_PSTACK_SHEET_NAME}\n`
+            ? `\n@${CLAUDE_PSTACK_SHEET_NAME}\n`
             : '';
-        const claudeHubText = `@${relative(CLAUDE_HOME, agentsHubDest).split(sep).join('/')}\n${sheetImportLine}`;
+        const guidanceText = readFileSync(agentsHubSource, 'utf8');
+        const claudeHubText = `${guidanceText.trimEnd()}\n${sheetImportLine}`;
         const allHubWrites = [
-            { destPath: agentsHubDest, text: readFileSync(agentsHubSource, 'utf8'), label: 'AGENTS.md', role: 'shared guidance' },
+            { destPath: agentsHubDest, text: guidanceText, label: 'AGENTS.md', role: 'shared guidance' },
             { destPath: claudeHubDest, text: claudeHubText, label: 'CLAUDE.md', role: 'hub' },
         ];
         mkdirSync(AGENTS_HOME, { recursive: true });
@@ -4582,8 +4583,9 @@ Profile selection (--profile/--profiles) is mutually exclusive with --target.
 Target selection finishes before any mutation. Each target writes its own manifest
 with package, version, targetIdentity, managedRoot, files, and skills.
 
-The package guidance lands once at ~/.agents/AGENTS.md, and ~/.claude/CLAUDE.md
-holds an import line that loads it. A full install also gives a Claude home
+The package guidance lands at ~/.agents/AGENTS.md, and ~/.claude/CLAUDE.md holds
+the same text, because Claude cloud threads skip an import that leaves ~/.claude.
+A full install also gives a Claude home
 with no pstack-models.md the packaged pstack model sheet, and CLAUDE.md imports
 that sheet whenever it is there. If either guidance file already exists with other
 contents, the installer writes the previous contents to
