@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -61,10 +60,10 @@ type Server struct {
 	mu       sync.Mutex
 	listener net.Listener
 	endpoint Endpoint
+	retired  []Endpoint
 	stopCh   chan struct{}
 	stopOnce sync.Once
 	activity chan struct{}
-	running  atomic.Int32
 }
 
 func DefaultStateDir() string {
@@ -120,6 +119,7 @@ func (s *Server) Start() (Endpoint, error) {
 	ep.GHProxyToken = s.GHProxyToken
 	s.listener = ln
 	s.endpoint = ep
+	s.retired = takeRetiredEndpoints(s.StateDir)
 
 	raw, err := json.Marshal(ep)
 	if err != nil {
@@ -142,6 +142,7 @@ func (s *Server) Start() (Endpoint, error) {
 func (s *Server) Serve() error {
 	defer s.cleanup()
 	go s.watchIdle()
+	go s.keepRetiredServersOpen()
 	for {
 		conn, err := s.listener.Accept()
 		if err != nil {
@@ -153,11 +154,7 @@ func (s *Server) Serve() error {
 			}
 		}
 		s.touchActivity()
-		s.running.Add(1)
-		go func() {
-			defer s.running.Add(-1)
-			s.handleConn(conn)
-		}()
+		go s.handleConn(conn)
 	}
 }
 
@@ -177,6 +174,11 @@ func (s *Server) cleanup() {
 	if s.endpoint.Network == "unix" && s.endpoint.Address != "" {
 		_ = os.Remove(s.endpoint.Address)
 	}
+	unlock, ok := acquireStartLock(s.StateDir)
+	if !ok {
+		return
+	}
+	defer unlock()
 	if cur, err := ReadEndpoint(s.StateDir); err == nil && cur == s.endpoint {
 		_ = os.Remove(endpointFilePath(s.StateDir))
 	}
@@ -192,13 +194,11 @@ func (s *Server) touchActivity() {
 func (s *Server) watchIdle() {
 	timer := time.NewTimer(s.IdleTimeout)
 	defer timer.Stop()
-	lastCall := time.Now()
 	for {
 		select {
 		case <-s.stopCh:
 			return
 		case <-s.activity:
-			lastCall = time.Now()
 			if !timer.Stop() {
 				select {
 				case <-timer.C:
@@ -207,10 +207,6 @@ func (s *Server) watchIdle() {
 			}
 			timer.Reset(s.IdleTimeout)
 		case <-timer.C:
-			if s.running.Load() > 0 && time.Since(lastCall) < maxCallDuration {
-				timer.Reset(s.IdleTimeout)
-				continue
-			}
 			s.Stop()
 			return
 		}
@@ -273,7 +269,11 @@ func writeResponse(conn net.Conn, resp Response) {
 }
 
 func ReadEndpoint(stateDir string) (Endpoint, error) {
-	raw, err := os.ReadFile(endpointFilePath(stateDir))
+	return readEndpointFile(endpointFilePath(stateDir))
+}
+
+func readEndpointFile(path string) (Endpoint, error) {
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return Endpoint{}, err
 	}
@@ -360,11 +360,38 @@ func StopAndWait(stateDir string, timeout time.Duration) (Response, error) {
 }
 
 func Retire(stateDir string) error {
-	err := os.Remove(endpointFilePath(stateDir))
+	retiredPath := filepath.Join(stateDir, fmt.Sprintf("retired.%d.json", time.Now().UnixNano()))
+	err := os.Rename(endpointFilePath(stateDir), retiredPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	return err
+}
+
+func takeRetiredEndpoints(stateDir string) []Endpoint {
+	retiredPaths, _ := filepath.Glob(filepath.Join(stateDir, "retired.*.json"))
+	var retired []Endpoint
+	for _, path := range retiredPaths {
+		if ep, err := readEndpointFile(path); err == nil {
+			retired = append(retired, ep)
+		}
+		_ = os.Remove(path)
+	}
+	return retired
+}
+
+func (s *Server) keepRetiredServersOpen() {
+	interval := s.IdleTimeout / 3
+	for waited := time.Duration(0); len(s.retired) > 0 && waited < maxCallDuration; waited += interval {
+		for _, ep := range s.retired {
+			_, _ = CallEndpoint(ep, Request{Action: "ping"}, 3*time.Second)
+		}
+		select {
+		case <-s.stopCh:
+			return
+		case <-time.After(interval):
+		}
+	}
 }
 
 const startLockStaleAfter = 10 * time.Second

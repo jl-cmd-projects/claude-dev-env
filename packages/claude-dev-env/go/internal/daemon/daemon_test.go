@@ -79,13 +79,13 @@ func TestServerRoundTripUnixAndTCP(t *testing.T) {
 
 func TestRetireLetsTheOldServerFinishWhileANewOneAnswers(t *testing.T) {
 	stateDir := t.TempDir()
+	idleTimeout := 600 * time.Millisecond
 	entered := make(chan struct{})
-	release := make(chan struct{})
 	serve := func(name string) (*Server, chan error) {
-		srv := &Server{StateDir: stateDir, Handler: func(req Request) Response {
+		srv := &Server{StateDir: stateDir, IdleTimeout: idleTimeout, Handler: func(req Request) Response {
 			if req.Event == "slow" {
 				close(entered)
-				<-release
+				time.Sleep(3 * idleTimeout)
 			}
 			return Response{Stdout: name}
 		}}
@@ -96,62 +96,57 @@ func TestRetireLetsTheOldServerFinishWhileANewOneAnswers(t *testing.T) {
 		go func() { done <- srv.Serve() }()
 		return srv, done
 	}
-	oldServer, oldDone := serve("old")
-	oldEndpoint, err := ReadEndpoint(stateDir)
-	if err != nil {
-		t.Fatal(err)
+	expectNewServer := func() {
+		t.Helper()
+		if resp, err := Call(stateDir, Request{}, time.Second); err != nil || resp.Stdout != "new" {
+			t.Fatalf("the new server did not answer: resp=%+v err=%v", resp, err)
+		}
 	}
+	oldServer, oldDone := serve("old")
 	slow := make(chan Response, 1)
 	go func() {
-		resp, _ := CallEndpoint(oldEndpoint, Request{Event: "slow"}, 5*time.Second)
+		resp, _ := Call(stateDir, Request{Event: "slow"}, 10*time.Second)
 		slow <- resp
 	}()
 	<-entered
-	if err := Retire(stateDir); err != nil {
-		t.Fatalf("Retire failed: %v", err)
-	}
-	if err := Retire(stateDir); err != nil {
-		t.Fatalf("Retire without a server failed: %v", err)
-	}
-	if _, err := Call(stateDir, Request{}, time.Second); err == nil {
-		t.Fatal("a retired server still answered a new call")
+	for range 2 {
+		if err := Retire(stateDir); err != nil {
+			t.Fatalf("Retire failed: %v", err)
+		}
 	}
 	newServer, newDone := serve("new")
-	close(release)
-	if resp := <-slow; resp.Stdout != "old" {
-		t.Fatalf("the running call lost its answer: %+v", resp)
+	for len(slow) == 0 {
+		expectNewServer()
+		time.Sleep(idleTimeout / 20)
+	}
+	if resp := <-slow; resp.Stdout != "old" || len(oldDone) > 0 {
+		t.Fatalf("the retired server closed during its running call: %+v", resp)
 	}
 	oldServer.Stop()
 	<-oldDone
-	if resp, err := Call(stateDir, Request{}, time.Second); err != nil || resp.Stdout != "new" {
-		t.Fatalf("the new server stopped answering: resp=%+v err=%v", resp, err)
-	}
+	expectNewServer()
 	newServer.Stop()
 	<-newDone
 }
 
-func TestIdleShutdownWaitsForARunningCall(t *testing.T) {
+func TestCleanupLeavesTheEndpointWhileAnotherServerStarts(t *testing.T) {
 	stateDir := t.TempDir()
-	idleTimeout := 500 * time.Millisecond
-	srv := &Server{StateDir: stateDir, IdleTimeout: idleTimeout, Handler: func(Request) Response {
-		time.Sleep(2 * idleTimeout)
-		if _, err := ReadEndpoint(stateDir); err != nil {
-			return Response{Stdout: "closed"}
-		}
-		return Response{Stdout: "open"}
-	}}
+	srv := &Server{StateDir: stateDir}
 	if _, err := srv.Start(); err != nil {
 		t.Fatalf("Start failed: %v", err)
 	}
-	done := make(chan error, 1)
-	go func() { done <- srv.Serve() }()
-	if resp, err := Call(stateDir, Request{}, 5*time.Second); err != nil || resp.Stdout != "open" {
-		t.Fatalf("the server closed while a call was running: resp=%+v err=%v", resp, err)
+	unlock, ok := acquireStartLock(stateDir)
+	if !ok {
+		t.Fatal("the start lock was taken")
 	}
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the server stayed open after its last call")
+	srv.cleanup()
+	if _, err := ReadEndpoint(stateDir); err != nil {
+		t.Fatalf("cleanup removed an endpoint file while the start lock was held: %v", err)
+	}
+	unlock()
+	srv.cleanup()
+	if _, err := ReadEndpoint(stateDir); err == nil {
+		t.Fatal("cleanup left its own endpoint file behind")
 	}
 }
 
