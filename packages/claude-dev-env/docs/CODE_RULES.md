@@ -62,13 +62,13 @@ Open [details](code-rules/design-and-structure.md) when adding a class or parame
 
 ## 7.5 SOLID PRINCIPLES
 
-Keep a function whole while it reads top to bottom. Split it when the new piece has a second caller or makes the caller easier to read, or when it reaches the 60-line cap the lint and the write-time hook enforce. Apply OCP, LSP, ISP, and DIP when two concrete implementations share a contract. Keep cohesive classes together.
+Keep a function whole while it reads top to bottom. Split it when the new piece has a second caller or makes the caller easier to read, or when it reaches the 60-line cap the staged policy lint enforces. Apply OCP, LSP, ISP, and DIP when two concrete implementations share a contract. Keep cohesive classes together.
 
 Open [details](code-rules/design-and-structure.md) when extracting a responsibility.
 
 ## 8. TDD PROCESS
 
-For a bug fix or new behavior, run RED with a failing test, GREEN with the smallest change, then REFACTOR when useful. For a live job fix, start with an end-to-end test against a local stand-in. An exploratory prototype outside the incident loop adds tests before review readiness.
+For a cold bug fix or new behavior, run RED with a failing test, GREEN with a simple root-cause change, then REFACTOR when useful. On hot paths and at scale, follow [AGENTS.md](../AGENTS.md#performance-principles): reject workarounds (caching, timeouts, limits, and caps are a crutch until the code is fast), compute hardware limits in bandwidth, cycles, cores, or frame time, iterate hard until near them, and keep only measured gains. Keep pacing and caps that protect an account or a person. For a live job fix, start with an end-to-end test against a local stand-in. An exploratory prototype outside the incident loop adds tests before review readiness.
 
 **Proof of check.** Each pull request body names a repeatable test, run, screenshot, or measurement. A reviewer flags a body with no proof. A screenshot shows the running product where its user sees it. A reviewer flags a drawing or visual mock (a simulated picture of the product) offered as proof.
 
