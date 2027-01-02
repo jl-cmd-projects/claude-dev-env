@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.246.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.246.4...claude-dev-env-v8.246.5) (2027-01-02)
+
+
+### Bug Fixes
+
+* **hooks:** clean dead sockets only in the folder the service was given ([612323d](https://github.com/jl-cmd-projects/claude-dev-env/commit/612323d911cf2e40c86df1f606d8ad8f81ff55a9))
+
 ## [8.246.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.246.3...claude-dev-env-v8.246.4) (2027-01-02)
 
 
