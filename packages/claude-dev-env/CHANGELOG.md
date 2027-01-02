@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.247.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.246.7...claude-dev-env-v8.247.0) (2027-01-02)
+
+
+### Features
+
+* **lint:** refuse a change that breaks code outside this repository ([#3537](https://github.com/jl-cmd-projects/claude-dev-env/issues/3537)) ([cbd9d19](https://github.com/jl-cmd-projects/claude-dev-env/commit/cbd9d195e12fdf2e50acb1d8c7b36b46705285b0))
+
 ## [8.246.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.246.6...claude-dev-env-v8.246.7) (2027-01-02)
 
 
