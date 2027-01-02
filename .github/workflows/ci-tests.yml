@@ -73,6 +73,8 @@ jobs:
               - '.github/labels.yml'
               - '.cursor/BUGBOT.md'
               - '.gitignore'
+              - '.claude/.gitignore'
+              - '.claude/hillclimb/.gitignore'
               - '.claude/hillclimb/token-reduction/**'
             token_reduction:
               - '.claude/hillclimb/token-reduction/**'
@@ -89,6 +91,8 @@ jobs:
               - 'packages/claude-dev-env/scripts/shared_tree_paths.py'
               - 'pytest.ini'
               - '.gitignore'
+              - '.claude/.gitignore'
+              - '.claude/hillclimb/.gitignore'
               - '.github/workflows/ci-tests.yml'
             javascript:
               - 'packages/claude-dev-env/**'

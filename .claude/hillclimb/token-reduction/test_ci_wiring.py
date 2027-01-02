@@ -22,7 +22,12 @@ REPOSITORY_ROOT = EVAL_ROOT.parents[2]
 WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "ci-tests.yml"
 EVAL_ROOT_PATTERN = ".claude/hillclimb/token-reduction/**"
 UNREAD_PACKAGE_PATH = "scripts/repository_policy.py"
-ALL_SETTINGS_FILES_THE_TESTS_OPEN = ("pytest.ini", ".gitignore", ".github/workflows/ci-tests.yml")
+ALL_IGNORE_FILES_ABOVE_THE_FIXTURES = (".gitignore", ".claude/.gitignore", ".claude/hillclimb/.gitignore")
+ALL_SETTINGS_FILES_THE_TESTS_OPEN = (
+    "pytest.ini",
+    *ALL_IGNORE_FILES_ABOVE_THE_FIXTURES,
+    ".github/workflows/ci-tests.yml",
+)
 TABLE_STEP_NAME = "Token reduction results table"
 REQUIRED_JOB_KEY = "python-root"
 REQUIRED_JOB_NAME = "Root suite (ubuntu)"
@@ -80,6 +85,10 @@ def _path_filter(filter_name: str) -> list[str]:
 
 def test_root_suite_filter_matches_a_records_only_change() -> None:
     assert EVAL_ROOT_PATTERN in _path_filter("root_suite")
+
+
+def test_root_suite_filter_matches_every_ignore_file_above_the_fixtures() -> None:
+    assert set(ALL_IGNORE_FILES_ABOVE_THE_FIXTURES) <= set(_path_filter("root_suite"))
 
 
 def test_step_filter_matches_only_the_files_the_suite_reads() -> None:

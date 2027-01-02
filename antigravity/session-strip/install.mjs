@@ -67,9 +67,13 @@ function buildCore() {
 }
 
 function swapIn(rel, content) {
-  const staged = join(targetDir, `${rel}.staged`)
-  writeFileSync(staged, content)
-  renameSync(staged, join(targetDir, rel))
+  const staged = join(targetDir, `${rel}.${process.pid}.staged`)
+  try {
+    writeFileSync(staged, content)
+    renameSync(staged, join(targetDir, rel))
+  } finally {
+    rmSync(staged, { force: true })
+  }
 }
 
 async function copyBundle() {

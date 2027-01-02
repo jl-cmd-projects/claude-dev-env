@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import test from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { loadSessionStripCore } from '../bin/core-loader.mjs'
 import { handleLifecycleEvent } from '../bin/lifecycle-hook.mjs'
 
@@ -187,6 +188,21 @@ test('installer copies a directory, passes --check, leaves sibling plugins untou
     await once(installer, 'close')
     assert.deepEqual([runInstaller().status, runInstaller('--check').status], [0, 0])
     assert.deepEqual(coreState(), installed, 'a repeat install must restore the same core and leave nothing staged')
+
+    const slowRename = join(pluginsRoot, 'slow-rename.mjs')
+    writeFileSync(slowRename, `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const rename = fs.renameSync
+fs.renameSync = (...paths) => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30)
+  rename(...paths)
+}
+syncBuiltinESMExports()
+`, 'utf8')
+    const overlapping = Array.from({ length: 4 }, () => spawn(process.execPath, ['--import', pathToFileURL(slowRename).href, installPath, `--target=${targetDir}`, '--no-live'], { stdio: 'ignore' }))
+    const exits = await Promise.all(overlapping.map(each => once(each, 'close')))
+    assert.deepEqual(exits.map(([code]) => code), overlapping.map(() => 0), 'installs that overlap must all finish')
+    assert.deepEqual(coreState(), installed, 'overlapping installs must leave one whole build and nothing staged')
 
     const uninstalled = JSON.parse(execFileSync(process.execPath, [installPath, `--target=${targetDir}`, '--uninstall'], { encoding: 'utf8' }))
     assert.equal(uninstalled.uninstalled, true)
