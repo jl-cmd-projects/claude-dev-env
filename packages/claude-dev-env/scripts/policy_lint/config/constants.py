@@ -240,10 +240,11 @@ OUTSIDE_CALLERS_MESSAGE = (
     f" edit {OUTSIDE_CALLERS_LIST_PATH} in a change of its own that merges first."
 )
 CONSTRUCTOR_NAME = "__init__"
-STATIC_METHOD_DECORATOR = "staticmethod"
-ALL_RECORD_MARKERS = frozenset({"dataclass", "NamedTuple"})
+ALL_BOUND_PARAMETER_NAMES = frozenset({"self", "cls"})
+RECORD_MARKER_PATTERN = re.compile(r"(?:\w+\.)*(?:dataclass|NamedTuple)(?:\(|$)")
+EXTRA_POSITIONAL = "extra positional arguments"
+EXTRA_KEYWORD = "extra keyword arguments"
 ADD_ARGUMENT_METHOD = "add_argument"
-REQUIRED_ARGUMENT = "required=True"
 
 CONTEXT_BUDGET_RULE_ID = "context-budget"
 CONTEXT_BUDGET_POLICY_RULE_ID = "context-budget-policy"

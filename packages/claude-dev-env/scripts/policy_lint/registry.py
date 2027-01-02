@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import PurePosixPath
 
-from . import adapter_outside_callers, adapters, model
+from . import adapters, model, public_surface
 from .config import constants
 
 
@@ -181,7 +181,7 @@ def default_registry() -> tuple[model.Rule, ...]:
             constants.OUTSIDE_CALLERS_RULE_ID,
             frozenset({"changed"}),
             frozenset({model.SelectionKind.STAGED, model.SelectionKind.BASE}),
-            adapter_outside_callers.outside_caller_diagnostics,
+            public_surface.outside_caller_diagnostics,
         ),
         model.RepositoryRule(
             "repository-path-collision",
