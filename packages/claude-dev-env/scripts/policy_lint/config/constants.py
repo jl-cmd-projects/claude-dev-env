@@ -17,13 +17,8 @@ GIT_HEAD_REFERENCE = "HEAD"
 GIT_INDEX_REFERENCE_PREFIX = ""
 GIT_ENVIRONMENT_VARIABLE_PREFIX = "GIT_"
 GIT_INDEX_ENVIRONMENT_VARIABLE = "GIT_INDEX_FILE"
-ALL_GIT_BLOB_ARGUMENTS = ("cat-file", "blob")
-ALL_MISSING_BLOB_ERROR_FRAGMENTS = (
-    "does not exist in",
-    "does not exist (at stage",
-    "exists on disk, but not in",
-    ": bad file",
-)
+ALL_GIT_BLOB_ARGUMENTS = ("cat-file", "--batch", "-z")
+GIT_BATCH_BLOB_HEADER_PATTERN = re.compile(rb"[0-9a-f]+ blob (\d+)\n")
 GIT_DIFF_ARGUMENT = "diff"
 GIT_CACHED_FLAG = "--cached"
 GIT_NAME_STATUS_FLAG = "--name-status"
@@ -43,6 +38,7 @@ ALL_DIFF_CHANGED_TAGS = frozenset({"replace", "insert"})
 NEW_DOCUMENT_ORIGIN_LINE = 1
 RENAME_PATH_COUNT = 2
 PYTHON_SUFFIX = ".py"
+ALL_FORK_START_METHODS_BY_PLATFORM = {"linux": "fork"}
 ALL_CODE_SUFFIXES = frozenset({".py", ".js", ".jsx", ".ts", ".tsx", ".mjs"})
 ALL_MARKDOWN_SUFFIXES = frozenset({".md", ".mdx"})
 ALL_GENERATED_DOCUMENT_NAMES = frozenset({"changelog.md"})

@@ -320,7 +320,7 @@ def test_an_mcp_argument_named_cwd_does_not_move_the_hook(
     assert verdict == {"decision": "deny", "reason": tmp_path.name}
 
 
-def test_pre_tool_use_translates_claude_deny_and_allow(
+def test_pre_tool_use_keeps_a_deny_beside_failing_hooks_and_allows_the_rest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
@@ -335,6 +335,10 @@ def test_pre_tool_use_translates_claude_deny_and_allow(
             "    print(json.dumps({'hookSpecificOutput': {'permissionDecision': 'deny', 'permissionDecisionReason': 'blocked command'}}))\n"
         ),
     )
+    note_script = _write_script(
+        claude_home / "hooks" / "note.py",
+        "import sys\nsys.stdout.buffer.write(b'undecodable \\x9d')\n",
+    )
     _write_settings(
         claude_home,
         {
@@ -345,7 +349,9 @@ def test_pre_tool_use_translates_claude_deny_and_allow(
                         {
                             "type": "command",
                             "command": f'"{sys.executable}" "{hook_script}"',
-                        }
+                        },
+                        {"type": "command", "command": f'"{sys.executable}" "{note_script}"'},
+                        {"type": "command", "command": "cannot start\0"},
                     ],
                 }
             ]
@@ -366,6 +372,7 @@ def test_pre_tool_use_translates_claude_deny_and_allow(
         claude_home,
     )
     assert denied == {"decision": "deny", "reason": "blocked command"}
+    assert bridge._drain_advisories("conv-1") == ["undecodable \ufffd"]
 
     allowed = bridge.dispatch_antigravity_event(
         "PreToolUse",

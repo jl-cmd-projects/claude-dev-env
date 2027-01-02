@@ -15,6 +15,7 @@
  */
 
 import {
+    chmodSync,
     copyFileSync,
     existsSync,
     lstatSync,
@@ -58,7 +59,7 @@ const ALL_FAULT_PHASE_VALUES = Object.freeze(Object.values(FAULT_PHASES));
 const META_FILE_NAME = 'meta.json';
 const SETTINGS_BLOB_NAME = 'settings.json';
 const MANIFEST_BLOB_NAME = 'manifest.json';
-const FILES_DIRECTORY_NAME = 'files';
+const FILES_PACK_NAME = 'files.pack';
 const ENTRY_KIND_FILE = 'file';
 const ENTRY_KIND_SYMLINK = 'symlink';
 const ENTRY_KIND_MISSING = 'missing';
@@ -181,7 +182,7 @@ function lstatOrNull(targetPath, lstat) {
 /**
  * @param {string} absolutePath
  * @param {{ lstatSync?: typeof lstatSync, readlinkSync?: typeof readlinkSync, statSync?: typeof statSync }} io
- * @returns {{ kind: string, linkTarget?: string, isDirectoryLink?: boolean }}
+ * @returns {{ kind: string, mode?: number, linkTarget?: string, isDirectoryLink?: boolean }}
  */
 function classifyPath(absolutePath, io) {
     const lstat = io.lstatSync || lstatSync;
@@ -199,7 +200,7 @@ function classifyPath(absolutePath, io) {
         return { kind: ENTRY_KIND_SYMLINK, linkTarget: readlink(absolutePath), isDirectoryLink };
     }
     if (stats.isFile()) {
-        return { kind: ENTRY_KIND_FILE };
+        return { kind: ENTRY_KIND_FILE, mode: stats.mode };
     }
     return { kind: ENTRY_KIND_MISSING };
 }
@@ -216,8 +217,6 @@ export function capturePriorInstallSnapshot(input) {
         || join(input.managedRoot, TRANSACTION_JOURNAL_DIRECTORY_NAME);
     mkdir(journalParent, { recursive: true });
     const journalRoot = mkdtemp(join(journalParent, 'run-'));
-    const filesDirectory = join(journalRoot, FILES_DIRECTORY_NAME);
-    mkdir(filesDirectory, { recursive: true });
 
     const allSettingsPaths = [
         input.settingsPath,
@@ -244,38 +243,19 @@ export function capturePriorInstallSnapshot(input) {
         copyFile(input.manifestFilePath, join(journalRoot, MANIFEST_BLOB_NAME));
     }
     const priorHooksPath = readGlobalCoreHooksPath(io);
-    /** @type {Array<{ absolutePath: string, kind: string, blobName?: string, linkTarget?: string, isDirectoryLink?: boolean }>} */
-    const allFileEntries = [];
+    const allPackedContents = [];
+    let packedLength = 0;
     const priorFiles = Array.isArray(input.priorManifestFiles) ? input.priorManifestFiles : [];
-    let entryIndex = 0;
-    for (const eachPath of priorFiles) {
-        if (typeof eachPath !== 'string' || eachPath.trim() === '') {
-            continue;
-        }
-        const classification = classifyPath(eachPath, io);
-        if (classification.kind === ENTRY_KIND_FILE) {
-            const blobName = String(entryIndex);
-            copyFile(eachPath, join(filesDirectory, blobName));
-            allFileEntries.push({
-                absolutePath: eachPath,
-                kind: ENTRY_KIND_FILE,
-                blobName,
-            });
-            entryIndex += 1;
-        } else if (classification.kind === ENTRY_KIND_SYMLINK) {
-            allFileEntries.push({
-                absolutePath: eachPath,
-                kind: ENTRY_KIND_SYMLINK,
-                linkTarget: classification.linkTarget,
-                isDirectoryLink: classification.isDirectoryLink,
-            });
-        } else {
-            allFileEntries.push({
-                absolutePath: eachPath,
-                kind: ENTRY_KIND_MISSING,
-            });
-        }
-    }
+    const allFileEntries = priorFiles
+        .filter(eachPath => typeof eachPath === 'string' && eachPath.trim() !== '')
+        .map((absolutePath) => {
+            const entry = { absolutePath, ...classifyPath(absolutePath, io) };
+            if (entry.kind !== ENTRY_KIND_FILE) return entry;
+            const content = readFileSync(absolutePath);
+            allPackedContents.push(content);
+            return { ...entry, start: packedLength, end: packedLength += content.length };
+        });
+    writeFile(join(journalRoot, FILES_PACK_NAME), Buffer.concat(allPackedContents));
 
     const meta = {
         managedRoot: input.managedRoot,
@@ -435,6 +415,7 @@ function cleanupAbsentPriorEntry(entryPath, hasPriorLink, lstat, resolvePhysical
 export function restorePriorInstallSnapshot(snapshot, options = {}) {
     const io = options.io || {};
     const copyFile = io.copyFileSync || copyFileSync;
+    const writeFile = io.writeFileSync || writeFileSync;
     const mkdir = io.mkdirSync || mkdirSync;
     const unlink = io.unlinkSync || unlinkSync;
     const readlink = io.readlinkSync || readlinkSync;
@@ -443,7 +424,7 @@ export function restorePriorInstallSnapshot(snapshot, options = {}) {
     const stat = io.statSync || statSync;
     const resolvePhysicalPath = io.realpathSync || realpathSync.native;
 
-    const filesDirectory = join(snapshot.journalRoot, FILES_DIRECTORY_NAME);
+    const packedFiles = readFileSync(join(snapshot.journalRoot, FILES_PACK_NAME));
     const settingsSnapshots = snapshot.settingsSnapshots?.length > 0
         ? snapshot.settingsSnapshots
         : [{
@@ -472,10 +453,11 @@ export function restorePriorInstallSnapshot(snapshot, options = {}) {
                 isBlockedBySymlink = existingStats.isSymbolicLink();
             }
         }
-        if (eachEntry.kind === ENTRY_KIND_FILE && eachEntry.blobName) {
+        if (eachEntry.kind === ENTRY_KIND_FILE) {
             if (!isBlockedBySymlink) {
                 mkdir(dirname(eachEntry.absolutePath), { recursive: true });
-                copyFile(join(filesDirectory, eachEntry.blobName), eachEntry.absolutePath);
+                writeFile(eachEntry.absolutePath, packedFiles.subarray(eachEntry.start, eachEntry.end));
+                chmodSync(eachEntry.absolutePath, eachEntry.mode);
             }
         } else if (eachEntry.kind === ENTRY_KIND_SYMLINK && eachEntry.linkTarget) {
             mkdir(dirname(eachEntry.absolutePath), { recursive: true });

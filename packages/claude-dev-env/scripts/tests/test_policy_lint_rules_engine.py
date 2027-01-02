@@ -6,9 +6,10 @@ import subprocess
 import types
 from collections.abc import Callable, Iterable
 from pathlib import Path, PurePosixPath
+from unittest.mock import Mock
 
 import pytest
-from policy_lint import adapters
+from policy_lint import adapters, engine
 from policy_lint.config.constants import INCOMPLETE_EXIT_CODE
 from policy_lint.engine import _runtime_document_set, lint
 from policy_lint.model import (
@@ -99,6 +100,21 @@ def _stable_diagnostics(document: Document) -> tuple[Diagnostic, ...]:
             Location(document.path, 3, 1),
         ),
     )
+
+
+def test_rule_whose_accepts_fails_should_not_stop_the_others(tmp_path: Path) -> None:
+    def unreadable_document(document: Document) -> bool:
+        raise OSError(document.path)
+
+    report = _lint_documents(
+        tmp_path,
+        (_source_document("first.py"), _source_document("second.py")),
+        (
+            DocumentRule("broken", _CHANGED_RULE_SETS, unreadable_document, lambda *_: ()),
+            _changed_document_rule("stable", lambda document, _root: _stable_diagnostics(document)),
+        ),
+    )
+    assert (report.executed_rules, report.failed_rules) == (("stable",), ("broken",))
 
 
 def test_line_prefix_message_keeps_real_line(
@@ -349,9 +365,11 @@ def test_unlocated_finding_survives_changed_line_filter(tmp_path: Path) -> None:
     assert lint_report.diagnostics[0].location is None
 
 
+@pytest.mark.parametrize("pool_factory", [engine.ProcessPoolExecutor, Mock(side_effect=OSError)])
 def test_failed_adapter_rolls_back_continues_and_exits_incomplete(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pool_factory: Callable[..., object]
 ) -> None:
+    monkeypatch.setattr(engine, "ProcessPoolExecutor", pool_factory)
     repository_root = tmp_path.resolve()
     all_documents = (
         _source_document("pkg/first.py"),
@@ -369,10 +387,9 @@ def test_failed_adapter_rolls_back_continues_and_exits_incomplete(
     assert lint_report.failed_rules == ("flaky",)
     assert lint_report.executed_rules == ("stable",)
     assert lint_report.exit_code == INCOMPLETE_EXIT_CODE
-    assert [each_rule.rule_id for each_rule in lint_report.diagnostics] == [
-        "stable",
-        "stable",
-    ]
+    assert [
+        (each_finding.rule_id, each_finding.location) for each_finding in lint_report.diagnostics
+    ] == [("stable", Location(each_document.path, 3, 1)) for each_document in all_documents]
 
 
 def test_process_interrupt_is_not_swallowed(tmp_path: Path) -> None:

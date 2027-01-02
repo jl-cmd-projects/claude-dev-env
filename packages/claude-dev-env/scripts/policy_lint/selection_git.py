@@ -7,8 +7,8 @@ from pathlib import Path
 from .config.constants import (
     ALL_GIT_BLOB_ARGUMENTS,
     ALL_GIT_HEAD_ARGUMENTS,
-    ALL_MISSING_BLOB_ERROR_FRAGMENTS,
     ALL_UNBORN_HEAD_ERROR_FRAGMENTS,
+    GIT_BATCH_BLOB_HEADER_PATTERN,
     GIT_ENVIRONMENT_VARIABLE_PREFIX,
     GIT_INDEX_ENVIRONMENT_VARIABLE,
     GIT_EXECUTABLE,
@@ -91,11 +91,11 @@ def head_revision(repository_root: Path) -> str | None:
     return completed.stdout.decode(UTF8_ENCODING).strip()
 
 
-def read_blob(repository_root: Path, revision: str, relative_path: str) -> str | None:
+def read_blob(blob_batch: subprocess.Popen[bytes], revision: str, relative_path: str) -> str | None:
     """Read one Git blob as UTF-8 text.
 
     Args:
-        repository_root: Repository root used as the process directory.
+        blob_batch: The process :func:`open_blob_batch` started.
         revision: Commit, tree, or index revision prefix.
         relative_path: Repository-relative path.
 
@@ -105,13 +105,33 @@ def read_blob(repository_root: Path, revision: str, relative_path: str) -> str |
     Raises:
         GitBlobItemBlocked: If the blob is not UTF-8.
     """
-    blob_bytes = _read_blob_bytes(repository_root, revision, relative_path)
+    blob_bytes = _read_blob_bytes(blob_batch, f"{revision}:{relative_path}")
     if blob_bytes is None:
         return None
     try:
         return blob_bytes.decode(UTF8_ENCODING)
     except UnicodeDecodeError as error:
         raise GitBlobItemBlocked(f"Git blob is not UTF-8: {relative_path}") from error
+
+
+def open_blob_batch(repository_root: Path) -> subprocess.Popen[bytes]:
+    """Start the one Git process that :func:`read_blob` reads from.
+
+    Args:
+        repository_root: Repository root used as the process directory.
+
+    Returns:
+        The process, which ends when its ``with`` block does.
+    """
+    return subprocess.Popen(
+        [GIT_EXECUTABLE, *ALL_GIT_BLOB_ARGUMENTS],
+        cwd=repository_root,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=_git_subprocess_environment(),
+        creationflags=hidden_window_creation_flags(),
+    )
 
 
 def _git_subprocess_environment() -> dict[str, str]:
@@ -124,28 +144,22 @@ def _git_subprocess_environment() -> dict[str, str]:
     }
 
 
-def _read_blob_bytes(repository_root: Path, revision: str, relative_path: str) -> bytes | None:
-    completed = subprocess.run(
-        [
-            GIT_EXECUTABLE,
-            *ALL_GIT_BLOB_ARGUMENTS,
-            f"{revision}:{relative_path}",
-        ],
-        cwd=repository_root,
-        capture_output=True,
-        check=False,
-        env=_git_subprocess_environment(),
-        creationflags=hidden_window_creation_flags(),
-    )
-    if completed.returncode == 0:
-        return completed.stdout
-    error_text = completed.stderr.decode(UTF8_ENCODING, errors="replace").strip()
-    if any(
-        each_fragment in error_text.casefold()
-        for each_fragment in ALL_MISSING_BLOB_ERROR_FRAGMENTS
-    ):
+def _read_blob_bytes(blob_batch: subprocess.Popen[bytes], blob_name: str) -> bytes | None:
+    if blob_batch.stdin is None or blob_batch.stdout is None:
+        raise GitSelectionError(f"Git blob name cannot be read: {blob_name}")
+    blob_batch.stdin.write(blob_name.encode(UTF8_ENCODING) + NUL_BYTE)
+    blob_batch.stdin.flush()
+    header = blob_batch.stdout.readline()
+    missing_reply = f"{blob_name} missing\n".encode(UTF8_ENCODING)
+    if header and missing_reply.startswith(header):
+        blob_batch.stdout.read(len(missing_reply) - len(header))
         return None
-    raise GitSelectionError(error_text or "Git blob read failed")
+    header_match = GIT_BATCH_BLOB_HEADER_PATTERN.fullmatch(header)
+    if header_match is None:
+        raise GitSelectionError(f"Git blob read failed: {blob_name}")
+    blob_bytes = blob_batch.stdout.read(int(header_match[1]))
+    blob_batch.stdout.readline()
+    return blob_bytes
 
 
 def split_nul_tokens(raw_bytes: bytes) -> tuple[str, ...]:
