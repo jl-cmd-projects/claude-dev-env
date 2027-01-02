@@ -382,17 +382,13 @@ export function writeMarketplaceAutoUpdate(
     settings.extraKnownMarketplaces ??= {};
     if (!isPlainObject(settings.extraKnownMarketplaces)) return { addedKeys: [] };
     const marketplaceEntry = settings.extraKnownMarketplaces[spec.marketplaceName] ??= {
-        source: marketplaceSource(spec.marketplaceRepository),
+        source: { source: 'github', repo: spec.marketplaceRepository },
     };
     if (!isPlainObject(marketplaceEntry) || marketplaceEntry.autoUpdate !== undefined) return { addedKeys: [] };
     marketplaceEntry.autoUpdate = shouldAutoUpdate;
     const indentation = hostConfigurationIndent(settingsText, '    ');
     writeFileAtomically(settingsPath, JSON.stringify(settings, null, indentation) + '\n');
     return { addedKeys: [`extraKnownMarketplaces.${spec.marketplaceName}.autoUpdate`] };
-}
-
-function marketplaceSource(repository) {
-    return { source: 'github', repo: repository };
 }
 
 const ACCOUNT_SYNCED_PLUGINS_RELATIVE_PATH = join('plugins', 'synced');
@@ -617,7 +613,7 @@ function neededRefreshCommands({ marketplaceName, marketplaceRepository }, allRe
     const settings = loadClaudeSettingsObject(settingsPath);
     const knownEntry = knownMarketplace(settingsPath, marketplaceName);
     const isRecorded = [knownEntry, settings.extraKnownMarketplaces?.[marketplaceName]]
-        .every(eachEntry => isDeepStrictEqual(eachEntry?.source, marketplaceSource(marketplaceRepository)))
+        .every(eachEntry => isDeepStrictEqual(eachEntry?.source, { source: 'github', repo: marketplaceRepository }))
         && existsSync(knownEntry.installLocation ?? '');
     const isInstalled = identifier => holdsInstalledCopy(claudeRoot, identifier);
     return allRefreshCommands.filter(([, verb, target]) => {

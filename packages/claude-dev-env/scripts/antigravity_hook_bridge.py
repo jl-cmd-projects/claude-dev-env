@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import suppress
 from io import DEFAULT_BUFFER_SIZE
 from pathlib import Path
 from queue import SimpleQueue
@@ -635,7 +636,7 @@ def _parse_hook_verdict(stdout: str, stderr: str, returncode: int) -> dict[str, 
     }
 
 
-def _start_hook(command: str, project_dir: Path | None, cwd: str | None) -> subprocess.Popen[str] | None:
+def _start_hook(command: str, project_dir: Path | None, cwd: str | None) -> subprocess.Popen[str]:
     process_env = os.environ.copy()
     process_env.setdefault(CLAUDE_CODE_REMOTE_ENV, "true")
     process_env[ANTIGRAVITY_HOOK_BRIDGE_ENV] = ANTIGRAVITY_HOOK_BRIDGE_ENV_VALUE
@@ -659,48 +660,17 @@ def _start_hook(command: str, project_dir: Path | None, cwd: str | None) -> subp
     ):
         executable, arguments = command[1:].split('"', 1)
         hook_invocation = [executable, *arguments.split()]
-    try:
-        return subprocess.Popen(
-            hook_invocation,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            encoding="utf-8",
-            errors="replace",
-            env=process_env,
-            cwd=run_cwd,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-        )
-    except (OSError, ValueError):
-        return None
-
-
-def _hook_outcome(
-    hook: subprocess.Popen[str] | None, stdin_text: str, timeout_seconds: int
-) -> dict[str, str]:
-    """Return a hook's verdict, where a hook that failed or ran out of time has none."""
-    if hook is not None:
-        try:
-            stdout, stderr = hook.communicate(stdin_text, timeout_seconds)
-            return _parse_hook_verdict(stdout, stderr, hook.returncode)
-        except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired):
-            hook.kill()
-            hook.wait()
-    return {"decision": DECISION_ALLOW, "reason": "", "context": ""}
-
-
-def _settle(
-    finished: SimpleQueue[tuple[int, dict[str, str]]],
-    position: int,
-    hook: subprocess.Popen[str] | None,
-    stdin_text: str,
-    timeout_seconds: int,
-) -> None:
-    outcome: dict[str, str] = {}
-    try:
-        outcome = _hook_outcome(hook, stdin_text, timeout_seconds)
-    finally:
-        finished.put((position, outcome))
+    return subprocess.Popen(
+        hook_invocation,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        encoding="utf-8",
+        errors="replace",
+        env=process_env,
+        cwd=run_cwd,
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+    )
 
 
 def _run_event_hooks(
@@ -712,9 +682,10 @@ def _run_event_hooks(
     """Run an event's hooks side by side and return their outcomes in settings order.
 
     Where a refusal settles the event, the first one to arrive stops the hooks still running.
+    A hook that cannot start has no outcome, and one that fails or runs out of time allows.
     """
     event, cwd = str(all_stdin_fields["hook_event_name"]), str(all_stdin_fields["cwd"])
-    all_commands = [
+    all_calls = [
         (*each_hook, each_project_dir)
         for each_path, each_project_dir in all_sources
         for each_hook in _collect_commands(each_path, event, all_tool_names)
@@ -722,25 +693,33 @@ def _run_event_hooks(
     ]
     stdin_text = json.dumps(all_stdin_fields)
     finished: SimpleQueue[tuple[int, dict[str, str]]] = SimpleQueue()
-    all_hooks: list[subprocess.Popen[str] | None] = []
-    outcome_by_position: dict[int, dict[str, str]] = {}
+    all_hooks: list[subprocess.Popen[str]] = []
+    all_outcomes: list[tuple[int, dict[str, str]]] = []
+
+    def settle(position: int, hook: subprocess.Popen[str], timeout_seconds: int) -> None:
+        outcome: dict[str, str] = {}
+        try:
+            outcome = _parse_hook_verdict(*hook.communicate(stdin_text, timeout_seconds), hook.returncode)
+        except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired):
+            hook.kill()
+            outcome = {"decision": DECISION_ALLOW, "reason": "", "context": ""}
+        finally:
+            finished.put((position, outcome))
 
     try:
-        for each_position, (each_command, each_timeout, each_project_dir) in enumerate(all_commands):
-            hook = _start_hook(each_command, each_project_dir, cwd)
-            all_hooks.append(hook)
-            threading.Thread(
-                target=_settle, args=(finished, each_position, hook, stdin_text, each_timeout), daemon=True
-            ).start()
-        while len(outcome_by_position) < len(all_hooks):
-            position, outcome = finished.get()
-            outcome_by_position[position] = outcome
-            if event in ALL_EVENTS_A_REFUSAL_ENDS and outcome.get("decision") == DECISION_DENY:
+        for each_command, each_timeout, each_project_dir in all_calls:
+            with suppress(OSError, ValueError):
+                all_hooks.append(_start_hook(each_command, each_project_dir, cwd))
+                all_arguments = (len(all_hooks), all_hooks[-1], each_timeout)
+                threading.Thread(target=settle, args=all_arguments, daemon=True).start()
+        for _ in all_hooks:
+            all_outcomes.append(finished.get())
+            if event in ALL_EVENTS_A_REFUSAL_ENDS and all_outcomes[-1][1].get("decision") == DECISION_DENY:
                 break
     finally:
-        for each_hook in filter(None, all_hooks):
+        for each_hook in all_hooks:
             each_hook.kill()
-    return [outcome_by_position[each_position] for each_position in sorted(outcome_by_position)]
+    return [each_outcome for _, each_outcome in sorted(all_outcomes)]
 
 
 def _base_claude_payload(
@@ -1101,21 +1080,9 @@ def _spawned_subagent_ids(transcript_path: Path) -> set[str]:
     return spawned
 
 
-def _collect_subagent_stop_commands(
-    all_sources: list[tuple[Path, Path | None]],
-) -> list[tuple[str, int, Path | None]]:
-    commands: list[tuple[str, int, Path | None]] = []
-    for each_settings_path, each_project_dir in all_sources:
-        for each_command, each_timeout in _collect_commands(
-            each_settings_path, SUBAGENT_STOP_EVENT, ()
-        ):
-            commands.append((each_command, each_timeout, each_project_dir))
-    return commands
-
-
 def _run_subagent_stop_hooks(
     all_payload_fields: dict[str, object],
-    all_commands: list[tuple[str, int, Path | None]],
+    all_sources: list[tuple[Path, Path | None]],
     sender_id: str,
     message_body: str,
     default_cwd: str,
@@ -1125,13 +1092,8 @@ def _run_subagent_stop_hooks(
     )
     claude_payload["agent_id"] = sender_id
     claude_payload["last_assistant_message"] = message_body
-    contexts: list[str] = []
-    for each_command, each_timeout, each_project_dir in all_commands:
-        hook = _start_hook(each_command, each_project_dir, default_cwd)
-        outcome = _hook_outcome(hook, json.dumps(claude_payload), each_timeout)
-        if outcome["context"]:
-            contexts.append(outcome["context"])
-    return contexts
+    all_outcomes = _run_event_hooks(all_sources, claude_payload)
+    return [each_outcome["context"] for each_outcome in all_outcomes if each_outcome["context"]]
 
 
 def _unseen_subagent_replies(
@@ -1164,8 +1126,7 @@ def _dispatch_subagent_stops(
     conversation_id: str,
     default_cwd: str,
 ) -> list[str]:
-    all_commands = _collect_subagent_stop_commands(all_sources)
-    if not all_commands:
+    if not any(_collect_commands(each_path, SUBAGENT_STOP_EVENT, ()) for each_path, _ in all_sources):
         return []
     offset, seen_keys, saved_path = _read_subagent_stop_state(conversation_id)
     raw_transcript = all_payload_fields.get("transcriptPath")
@@ -1181,7 +1142,7 @@ def _dispatch_subagent_stops(
         seen_keys.append(each_identity)
         contexts.extend(
             _run_subagent_stop_hooks(
-                all_payload_fields, all_commands, each_sender_id, each_message_body, default_cwd
+                all_payload_fields, all_sources, each_sender_id, each_message_body, default_cwd
             )
         )
     if replies or next_offset != offset or transcript_str != saved_path:

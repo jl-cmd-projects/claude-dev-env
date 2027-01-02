@@ -394,7 +394,7 @@ def test_pre_tool_use_keeps_a_deny_beside_failing_hooks_and_allows_the_rest(
 
 def test_a_hook_that_cannot_be_run_fails_the_bridge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _write_settings(tmp_path, {"PreToolUse": [{"hooks": [{"type": "command", "command": "gate"}]}]})
-    monkeypatch.setattr(bridge, "_hook_outcome", Mock(side_effect=MemoryError))
+    monkeypatch.setattr(bridge, "_parse_hook_verdict", Mock(side_effect=MemoryError))
     with pytest.raises(KeyError, match="context"):
         bridge.dispatch_antigravity_event("PreToolUse", "global", {}, tmp_path)
 
