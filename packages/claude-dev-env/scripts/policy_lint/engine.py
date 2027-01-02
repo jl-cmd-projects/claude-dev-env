@@ -136,10 +136,10 @@ def _run_rules_on_every_core(
         for each_worker in {*multiprocessing.active_children()} - all_other_children:
             each_worker.terminate()
             each_worker.join()
-    all_found = [(each_id, each) for (each_id, *_), each in zip(_all_forked_checks, all_outcomes)]
-    all_failed = {*failed, *(each_id for each_id, each in all_found if each is None)}
+    all_ids = [each_id for each_id, *_ in _all_forked_checks]
+    all_failed = {*failed, *(each_id for each_id, found in zip(all_ids, all_outcomes) if found is None)}
     return (
-        [each for each_id, all_each in all_found if all_each and each_id not in all_failed for each in all_each],
+        [each for each_id, found in zip(all_ids, all_outcomes) if each_id not in all_failed for each in found or ()],
         tuple(each_id for each_id in executed if each_id not in all_failed),
         tuple(each_rule.rule_id for each_rule in all_rules if each_rule.rule_id in all_failed),
         skipped,

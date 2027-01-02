@@ -685,80 +685,80 @@ def _start_hook(
         return None
 
 
-def _end_process_trees(all_running_hooks: list[subprocess.Popen[str]]) -> None:
-    """End each hook with every process it started."""
-    if sys.platform == "win32" and all_running_hooks:
-        all_process_words = [
-            each_word
-            for each_hook in all_running_hooks
-            for each_word in (WINDOWS_PROCESS_ID_FLAG, str(each_hook.pid))
-        ]
+def _end_running_hooks(all_hooks: list[subprocess.Popen[str]]) -> None:
+    """End each hook still running, with every process it started."""
+    all_running = [each_hook for each_hook in all_hooks if each_hook.returncode is None]
+    if sys.platform == "win32" and all_running:
+        all_words = [*ALL_WINDOWS_TREE_KILL_WORDS]
+        for each_hook in all_running:
+            all_words += [WINDOWS_PROCESS_ID_FLAG, str(each_hook.pid)]
         with suppress(OSError, subprocess.TimeoutExpired):
             subprocess.run(
-                [*ALL_WINDOWS_TREE_KILL_WORDS, *all_process_words],
+                all_words,
                 capture_output=True,
                 check=False,
                 timeout=WINDOWS_TREE_KILL_SECONDS,
                 creationflags=subprocess.CREATE_NO_WINDOW,
             )
-    for each_hook in all_running_hooks:
+    for each_hook in all_running:
         if sys.platform != "win32":
             with suppress(ProcessLookupError):
                 os.killpg(each_hook.pid, signal.SIGKILL)
         each_hook.kill()
 
 
-def _event_hooks(
+def _run_event_hooks(
     all_sources: list[tuple[Path, Path | None]],
-    event: str,
+    all_stdin_fields: dict[str, object],
     all_tool_names: tuple[str, ...] = (),
-) -> list[tuple[str, int, Path | None]]:
-    return [
+    is_wanted: Callable[[str], bool] = bool,
+) -> list[dict[str, str]]:
+    event = str(all_stdin_fields["hook_event_name"])
+    all_calls = [
         (*each_hook, each_project_dir)
         for each_path, each_project_dir in all_sources
         for each_hook in _collect_commands(each_path, event, all_tool_names)
+        if is_wanted(each_hook[0])
     ]
+    return _run_hooks(all_calls, all_stdin_fields)
 
 
-def _run_event_hooks(
-    all_event_hooks: list[tuple[str, int, Path | None]],
-    all_stdin_fields: dict[str, object],
-    is_wanted: Callable[[str], bool] = bool,
+def _run_hooks(
+    all_calls: list[tuple[str, int, Path | None]], all_stdin_fields: dict[str, object]
 ) -> list[dict[str, str]]:
     """Run an event's hooks side by side and return their outcomes in settings order.
 
     Where a refusal settles the event, the first one to arrive stops the hooks still
     running, with every process they started.
     """
-    event, cwd = str(all_stdin_fields["hook_event_name"]), str(all_stdin_fields["cwd"])
     stdin_text = json.dumps(all_stdin_fields)
     finished: SimpleQueue[tuple[int, dict[str, str]]] = SimpleQueue()
     all_hooks: list[subprocess.Popen[str]] = []
     all_outcomes: list[tuple[int, dict[str, str]]] = []
 
-    def _settle(position: int, timeout_seconds: int) -> None:
-        hook = all_hooks[position]
+    def _settle(position: int, hook: subprocess.Popen[str], timeout_seconds: int) -> None:
         outcome: dict[str, str] = {}
         try:
             outcome = _parse_hook_verdict(*hook.communicate(stdin_text, timeout_seconds), hook.returncode)
         except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired):
-            _end_process_trees([hook])
+            _end_running_hooks([hook])
             outcome = {"decision": DECISION_ALLOW, "reason": "", "context": ""}
         finally:
             finished.put((position, outcome))
 
     try:
-        for each_command, each_timeout, each_project_dir in all_event_hooks:
-            if is_wanted(each_command) and (hook := _start_hook(each_command, each_project_dir, cwd)):
+        for each_command, each_timeout, each_project_dir in all_calls:
+            if hook := _start_hook(each_command, each_project_dir, str(all_stdin_fields["cwd"])):
                 all_hooks.append(hook)
-                all_arguments = (len(all_hooks) - 1, each_timeout)
+                all_arguments = (len(all_hooks), hook, each_timeout)
                 threading.Thread(target=_settle, args=all_arguments, daemon=True).start()
+        is_settled_by_refusal = all_stdin_fields["hook_event_name"] in ALL_EVENTS_A_REFUSAL_ENDS
         for _ in all_hooks:
             all_outcomes.append(finished.get())
-            if event in ALL_EVENTS_A_REFUSAL_ENDS and all_outcomes[-1][1].get("decision") == DECISION_DENY:
+            if is_settled_by_refusal and all_outcomes[-1][1].get("decision") == DECISION_DENY:
                 break
     finally:
-        _end_process_trees([each_hook for each_hook in all_hooks if each_hook.returncode is None])
+        _end_running_hooks(all_hooks)
     return [each_outcome for _, each_outcome in sorted(all_outcomes)]
 
 
@@ -922,7 +922,7 @@ def _dispatch_session_start(
     )
     claude_payload["source"] = "startup"
     all_outcomes = _run_event_hooks(
-        _event_hooks(all_sources, "SessionStart"),
+        all_sources,
         claude_payload,
         is_wanted=lambda each_command: "session-start.sh" not in each_command,
     )
@@ -1120,9 +1120,21 @@ def _spawned_subagent_ids(transcript_path: Path) -> set[str]:
     return spawned
 
 
+def _collect_subagent_stop_commands(
+    all_sources: list[tuple[Path, Path | None]],
+) -> list[tuple[str, int, Path | None]]:
+    commands: list[tuple[str, int, Path | None]] = []
+    for each_settings_path, each_project_dir in all_sources:
+        for each_command, each_timeout in _collect_commands(
+            each_settings_path, SUBAGENT_STOP_EVENT, ()
+        ):
+            commands.append((each_command, each_timeout, each_project_dir))
+    return commands
+
+
 def _run_subagent_stop_hooks(
     all_payload_fields: dict[str, object],
-    all_event_hooks: list[tuple[str, int, Path | None]],
+    all_commands: list[tuple[str, int, Path | None]],
     sender_id: str,
     message_body: str,
     default_cwd: str,
@@ -1132,7 +1144,7 @@ def _run_subagent_stop_hooks(
     )
     claude_payload["agent_id"] = sender_id
     claude_payload["last_assistant_message"] = message_body
-    all_outcomes = _run_event_hooks(all_event_hooks, claude_payload)
+    all_outcomes = _run_hooks(all_commands, claude_payload)
     return [each_outcome["context"] for each_outcome in all_outcomes if each_outcome["context"]]
 
 
@@ -1166,8 +1178,8 @@ def _dispatch_subagent_stops(
     conversation_id: str,
     default_cwd: str,
 ) -> list[str]:
-    all_event_hooks = _event_hooks(all_sources, SUBAGENT_STOP_EVENT)
-    if not all_event_hooks:
+    all_commands = _collect_subagent_stop_commands(all_sources)
+    if not all_commands:
         return []
     offset, seen_keys, saved_path = _read_subagent_stop_state(conversation_id)
     raw_transcript = all_payload_fields.get("transcriptPath")
@@ -1183,7 +1195,7 @@ def _dispatch_subagent_stops(
         seen_keys.append(each_identity)
         contexts.extend(
             _run_subagent_stop_hooks(
-                all_payload_fields, all_event_hooks, each_sender_id, each_message_body, default_cwd
+                all_payload_fields, all_commands, each_sender_id, each_message_body, default_cwd
             )
         )
     if replies or next_offset != offset or transcript_str != saved_path:
@@ -1213,7 +1225,7 @@ def _dispatch_pre_invocation(
         )
         is_silence_turn = {ANTIGRAVITY_SYSTEM_TYPE: True, ANTIGRAVITY_USER_SOURCE: False}.get(source)
         for each_outcome in _run_event_hooks(
-            _event_hooks(all_sources, "UserPromptSubmit"),
+            all_sources,
             claude_payload,
             is_wanted=lambda each_command: is_silence_turn is None
             or is_silence_turn == ("background_silence_prompt.py" in each_command),
@@ -1259,8 +1271,9 @@ def _dispatch_pre_tool_use(
         )
     candidates = (claude_name, raw_name) if raw_name != claude_name else (claude_name,)
     all_outcomes = _run_event_hooks(
-        _event_hooks(all_sources, "PreToolUse", candidates),
+        all_sources,
         claude_payload,
+        candidates,
         lambda each_command: not any(
             each_skipped in each_command
             for each_skipped in ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS
@@ -1298,9 +1311,7 @@ def _dispatch_post_tool_use(
     if error_text:
         claude_payload["error"] = error_text
     candidates = (claude_name, raw_name) if raw_name != claude_name else (claude_name,)
-    for each_outcome in _run_event_hooks(
-        _event_hooks(all_sources, claude_event, candidates), claude_payload
-    ):
+    for each_outcome in _run_event_hooks(all_sources, claude_payload, candidates):
         _append_advisory(conversation_id, each_outcome["context"])
         if each_outcome["decision"] == "deny":
             _append_advisory(conversation_id, each_outcome["reason"])
@@ -1323,7 +1334,7 @@ def _dispatch_stop(
     claude_payload["stop_hook_active"] = bool(
         isinstance(execution_num, int) and execution_num > 1
     )
-    for each_outcome in _run_event_hooks(_event_hooks(all_sources, "Stop"), claude_payload):
+    for each_outcome in _run_event_hooks(all_sources, claude_payload):
         if each_outcome["decision"] == "deny":
             return {"decision": "continue", "reason": each_outcome["reason"] or "Stop blocked by hook."}
     return {"decision": "allow"}

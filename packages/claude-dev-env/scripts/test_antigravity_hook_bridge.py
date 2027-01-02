@@ -406,19 +406,13 @@ def test_only_a_refusal_that_settles_the_event_stops_the_hooks_still_running(
     Each hold waits on a child process that writes the marker, and each refusal waits for that child.
     """
     monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
-    child = _write_script(
-        tmp_path / "child.py",
-        "import sys, time\nfrom pathlib import Path\n"
-        "Path(sys.argv[1] + '.start').touch()\ntime.sleep(1)\nPath(sys.argv[1] + '.end').touch()\n",
-    )
-    parent = _write_script(
-        tmp_path / "parent.py",
-        "import subprocess, sys\nsubprocess.run([sys.executable, *sys.argv[1:]])\n",
-    )
-    refusal = _write_script(
-        tmp_path / "refusal.py",
-        "import sys, time\nfrom pathlib import Path\n"
-        "while not Path(sys.argv[1] + '.start').exists():\n    time.sleep(0.01)\nsys.exit(2)\n",
+    script = _write_script(
+        tmp_path / "hook.py",
+        "import subprocess, sys, time\nfrom pathlib import Path\n"
+        "marker, role = sys.argv[1:]\nstart = Path(marker + '.start')\n"
+        "if role == 'hold':\n    subprocess.run([sys.executable, __file__, marker, 'child'])\n"
+        "elif role == 'child':\n    start.touch()\n    time.sleep(1)\n    Path(marker + '.end').touch()\n"
+        "else:\n    while not start.exists():\n        time.sleep(0.01)\n    sys.exit(2)\n",
     )
     for event, hold_first, decision in (
         ("PreToolUse", False, "deny"),
@@ -427,10 +421,9 @@ def test_only_a_refusal_that_settles_the_event_stops_the_hooks_still_running(
         ("PostToolUse", False, None),
     ):
         marker = event if hold_first else f"{event}-last"
-        hold = f'"{sys.executable}" "{parent}" "{child}" {marker}'
-        refuse = f'"{sys.executable}" "{refusal}" {marker}'
-        all_commands = (hold, refuse) if hold_first else (refuse, hold)
-        _write_settings(tmp_path, {event: [{"hooks": [{"command": each} for each in all_commands]}]})
+        all_roles = ("hold", "refuse") if hold_first else ("refuse", "hold")
+        all_hooks = [{"command": f'"{sys.executable}" "{script}" {marker} {role}'} for role in all_roles]
+        _write_settings(tmp_path, {event: [{"hooks": all_hooks}]})
         verdict = bridge.dispatch_antigravity_event(
             event, "global", {"workspacePaths": [str(tmp_path)]}, tmp_path
         )
