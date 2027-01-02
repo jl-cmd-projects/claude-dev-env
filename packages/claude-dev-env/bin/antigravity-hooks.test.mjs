@@ -178,6 +178,7 @@ test('installAntigravitySessionStripPlugin installs and cleanly removes without 
         assert.equal(existsSync(join(outcome.targetDirectory, 'plugin.json')), true);
         assert.equal(existsSync(join(outcome.targetDirectory, 'hooks.json')), true);
         assert.equal(existsSync(join(outcome.targetDirectory, 'strip.html')), true);
+        assert.equal(existsSync(join(outcome.targetDirectory, 'core', 'strip.mjs')), true);
         const mcpConfig = JSON.parse(readFileSync(join(outcome.targetDirectory, 'mcp_config.json'), 'utf8'));
         assert.equal(
             mcpConfig.mcpServers.strip.args.some(eachArg => eachArg.startsWith('--repo-root=')),
