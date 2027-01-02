@@ -687,12 +687,10 @@ def _end_running_hooks(all_hooks: list[subprocess.Popen[str]]) -> None:
     """End each hook still running, with every process it started."""
     all_running = [each_hook for each_hook in all_hooks if each_hook.returncode is None]
     if sys.platform == "win32" and all_running:
-        all_words = ["taskkill", "/T", "/F"]
-        for each_hook in all_running:
-            all_words += ["/PID", str(each_hook.pid)]
+        all_targets = [each_word for each_hook in all_running for each_word in ("/PID", str(each_hook.pid))]
         with suppress(OSError, subprocess.TimeoutExpired):
             subprocess.run(
-                all_words,
+                ["taskkill", "/T", "/F", *all_targets],
                 capture_output=True,
                 timeout=WINDOWS_TREE_KILL_SECONDS,
                 creationflags=subprocess.CREATE_NO_WINDOW,
@@ -704,38 +702,27 @@ def _end_running_hooks(all_hooks: list[subprocess.Popen[str]]) -> None:
         each_hook.kill()
 
 
-def _event_calls(
-    all_sources: list[tuple[Path, Path | None]],
-    event: str,
-    all_tool_names: tuple[str, ...] = (),
-    is_wanted: Callable[[str], bool] = bool,
-) -> list[tuple[str, int, Path | None]]:
-    return [
-        (*each_hook, each_project_dir)
-        for each_path, each_project_dir in all_sources
-        for each_hook in _collect_commands(each_path, event, all_tool_names)
-        if is_wanted(each_hook[0])
-    ]
-
-
 def _run_event_hooks(
     all_sources: list[tuple[Path, Path | None]],
     all_stdin_fields: dict[str, object],
     all_tool_names: tuple[str, ...] = (),
     is_wanted: Callable[[str], bool] = bool,
 ) -> list[dict[str, str]]:
+    """Run an event's hooks side by side and return their outcomes in settings order."""
     event = str(all_stdin_fields["hook_event_name"])
-    return _run_hooks(_event_calls(all_sources, event, all_tool_names, is_wanted), all_stdin_fields)
+    all_calls = [
+        (*each_hook, each_project_dir)
+        for each_path, each_project_dir in all_sources
+        for each_hook in _collect_commands(each_path, event, all_tool_names)
+        if is_wanted(each_hook[0])
+    ]
+    return _run_hooks(all_calls, all_stdin_fields)
 
 
 def _run_hooks(
     all_calls: list[tuple[str, int, Path | None]], all_stdin_fields: dict[str, object]
 ) -> list[dict[str, str]]:
-    """Run an event's hooks side by side and return their outcomes in settings order.
-
-    Where a refusal settles the event, the first one to arrive stops the hooks still
-    running, with every process they started.
-    """
+    """Where a refusal settles the event, the first to arrive ends the hooks still running."""
     stdin_text = json.dumps(all_stdin_fields)
     finished: SimpleQueue[tuple[int, dict[str, str]]] = SimpleQueue()
     all_hooks: list[subprocess.Popen[str]] = []
@@ -1125,6 +1112,18 @@ def _spawned_subagent_ids(transcript_path: Path) -> set[str]:
     return spawned
 
 
+def _collect_subagent_stop_commands(
+    all_sources: list[tuple[Path, Path | None]],
+) -> list[tuple[str, int, Path | None]]:
+    commands: list[tuple[str, int, Path | None]] = []
+    for each_settings_path, each_project_dir in all_sources:
+        for each_command, each_timeout in _collect_commands(
+            each_settings_path, SUBAGENT_STOP_EVENT, ()
+        ):
+            commands.append((each_command, each_timeout, each_project_dir))
+    return commands
+
+
 def _run_subagent_stop_hooks(
     all_payload_fields: dict[str, object],
     all_commands: list[tuple[str, int, Path | None]],
@@ -1171,7 +1170,7 @@ def _dispatch_subagent_stops(
     conversation_id: str,
     default_cwd: str,
 ) -> list[str]:
-    all_commands = _event_calls(all_sources, SUBAGENT_STOP_EVENT)
+    all_commands = _collect_subagent_stop_commands(all_sources)
     if not all_commands:
         return []
     offset, seen_keys, saved_path = _read_subagent_stop_state(conversation_id)

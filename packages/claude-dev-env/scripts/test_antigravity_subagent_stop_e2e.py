@@ -215,29 +215,6 @@ def test_subagent_stop_rejects_unspawned_senders_tasks_and_main_agent_text(
     assert not log_file.exists()
 
 
-def test_replies_that_arrive_together_share_one_reading_of_the_settings(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
-    read_commands = Mock(wraps=bridge._collect_commands)
-    monkeypatch.setattr(bridge, "_collect_commands", read_commands)
-    claude_home = tmp_path / ".claude"
-    log_file = tmp_path / "subagent_stops.jsonl"
-    _subagent_stop_settings(claude_home, _subagent_stop_recorder(tmp_path, log_file))
-    transcript = tmp_path / "transcript.jsonl"
-    all_steps = [
-        _subagent_created_step(0, "child"),
-        _system_message_step(1, "child", "first"),
-        _system_message_step(2, "child", "second"),
-    ]
-    transcript.write_text("\n".join(map(json.dumps, all_steps)) + "\n", encoding="utf-8")
-    payload = {"conversationId": "parent", "transcriptPath": str(transcript)}
-    bridge.dispatch_antigravity_event("PreInvocation", "global", payload, claude_home)
-    assert len(log_file.read_text(encoding="utf-8").splitlines()) == 2
-    all_events = [each_call.args[1] for each_call in read_commands.call_args_list]
-    assert all_events.count("SubagentStop") == 1
-
-
 def test_subagent_stop_reads_transcript_full_on_truncation_and_dedups(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -320,6 +297,9 @@ def test_pre_tool_use_dispatches_subagent_stop_flushed_after_pre_invocation(
             json.dumps({"step_index": 2, "type": "PLANNER_RESPONSE", "content": ""})
             + "\n"
         )
+        stream.write(json.dumps(_system_message_step(3, child_id, "second")) + "\n")
+    read_commands = Mock(wraps=bridge._collect_commands)
+    monkeypatch.setattr(bridge, "_collect_commands", read_commands)
     outcome = bridge.dispatch_antigravity_event(
         "PreToolUse",
         "global",
@@ -331,10 +311,11 @@ def test_pre_tool_use_dispatches_subagent_stop_flushed_after_pre_invocation(
         claude_home,
     )
     assert outcome == {"decision": "allow"}
+    assert [each_call.args[1] for each_call in read_commands.call_args_list] == ["SubagentStop", "PreToolUse"]
     recorded = [
         json.loads(each_line)
         for each_line in log_file.read_text(encoding="utf-8").splitlines()
     ]
-    assert len(recorded) == 1
+    assert len(recorded) == 2
     assert recorded[0]["agent_id"] == child_id
     assert recorded[0]["last_assistant_message"] == verdict
