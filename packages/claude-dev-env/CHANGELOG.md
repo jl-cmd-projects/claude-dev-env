@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.246.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.246.2...claude-dev-env-v8.246.3) (2027-01-02)
+
+
+### Performance
+
+* cut repeated test runs and speed up the Antigravity strip ([#3516](https://github.com/jl-cmd-projects/claude-dev-env/issues/3516)) ([c489c04](https://github.com/jl-cmd-projects/claude-dev-env/commit/c489c0456bf70f0ac92cb9f9a5d2513be27bbcf8))
+
 ## [8.246.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.246.1...claude-dev-env-v8.246.2) (2027-01-02)
 
 
