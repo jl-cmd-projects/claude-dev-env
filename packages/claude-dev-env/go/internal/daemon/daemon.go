@@ -350,26 +350,16 @@ func StopAndWait(stateDir string, timeout time.Duration) (Response, error) {
 	return resp, nil
 }
 
-func Retire(stateDir string) error {
-	retiredDir := filepath.Join(stateDir, "retired")
-	if err := os.MkdirAll(retiredDir, 0o700); err != nil {
-		return err
+func Retire(stateDir string, pingInterval time.Duration) error {
+	ep, err := ReadEndpoint(stateDir)
+	if removeErr := os.Remove(endpointFilePath(stateDir)); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+		return removeErr
 	}
-	err := os.Rename(endpointFilePath(stateDir), endpointFilePath(retiredDir))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
-}
-
-func HoldRetiredServerOpen(stateDir string, interval time.Duration) {
-	retiredDir := filepath.Join(stateDir, "retired")
-	ep, err := ReadEndpoint(retiredDir)
-	_ = os.Remove(endpointFilePath(retiredDir))
 	for pings := 0; pings < 30 && (err == nil || WasRequestSent(err)); pings++ {
 		_, err = CallEndpoint(ep, Request{Action: "ping"}, 3*time.Second)
-		time.Sleep(interval)
+		time.Sleep(pingInterval)
 	}
+	return nil
 }
 
 const startLockStaleAfter = 10 * time.Second
@@ -417,25 +407,22 @@ func EnsureAndCall(stateDir string, binaryPath string, req Request, timeout time
 		}
 		binaryPath = exe
 	}
-	var release func()
-	defer func() {
-		if release != nil {
-			release()
-		}
-	}()
+	isServing := func() bool {
+		_, err := Call(stateDir, Request{Action: "ping"}, time.Second)
+		return err == nil || WasRequestSent(err)
+	}
+	release := func() {}
+	defer func() { release() }()
 	started := false
 	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, err := Call(stateDir, Request{Action: "ping"}, time.Second); err == nil || WasRequestSent(err) {
-			break
-		}
+	for time.Now().Before(deadline) && !isServing() {
 		if !started {
 			if unlock, ok := acquireStartLock(stateDir); ok {
 				release = unlock
-				if _, err := Call(stateDir, Request{Action: "ping"}, time.Second); err == nil || WasRequestSent(err) {
+				if isServing() {
 					break
 				}
-				if err := StartDetached(binaryPath, "serve", "--state-dir", stateDir); err != nil {
+				if err := startDetached(binaryPath, stateDir); err != nil {
 					return Response{}, err
 				}
 				started = true
@@ -443,14 +430,12 @@ func EnsureAndCall(stateDir string, binaryPath string, req Request, timeout time
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if release != nil {
-		release()
-	}
+	release()
 	return Call(stateDir, req, timeout)
 }
 
-func StartDetached(binaryPath string, args ...string) error {
-	cmd := exec.Command(binaryPath, args...)
+func startDetached(binaryPath string, stateDir string) error {
+	cmd := exec.Command(binaryPath, "serve", "--state-dir", stateDir)
 	cmd.Stdin = nil
 	cmd.Stdout = nil
 	cmd.Stderr = nil

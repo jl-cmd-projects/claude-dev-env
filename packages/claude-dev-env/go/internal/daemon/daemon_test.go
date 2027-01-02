@@ -114,12 +114,13 @@ func TestANewServerTakesOverWhileTheRetiredOneFinishes(t *testing.T) {
 		slow <- resp
 	}()
 	<-entered
-	for _, state := range []string{"running", "missing"} {
-		if err := Retire(stateDir); err != nil {
-			t.Fatalf("Retire with a %s server: %v", state, err)
-		}
+	go Retire(stateDir, idleTimeout/10)
+	for _, err := ReadEndpoint(stateDir); err == nil; _, err = ReadEndpoint(stateDir) {
+		time.Sleep(time.Millisecond)
 	}
-	go HoldRetiredServerOpen(stateDir, idleTimeout/10)
+	if err := Retire(stateDir, time.Hour); err != nil {
+		t.Fatalf("Retire with a missing server: %v", err)
+	}
 	go func() {
 		for _, err := os.Stat(startLockPath(stateDir)); err != nil; _, err = os.Stat(startLockPath(stateDir)) {
 			time.Sleep(time.Millisecond)
