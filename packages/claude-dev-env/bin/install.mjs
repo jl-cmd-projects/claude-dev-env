@@ -30,7 +30,7 @@ import {
     writeAntigravitySkillsManifest,
 } from './skill-invocation-policy.mjs';
 import {
-    cursorDaemonHooks, installNativeHookBinary, isDaemonHookCommand, managedHookCommand, nativeHookBinaryPath, restorePythonHookCommands,
+    cursorDaemonHooks, handOverToNativeHookBinary, installNativeHookBinary, isDaemonHookCommand, managedHookCommand, nativeHookBinaryPath, restorePythonHookCommands,
     wireDaemonHooks,
 } from './managed-native-hooks.mjs';
 import {
@@ -3813,6 +3813,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
             totalHookGroups += groupCount;
             totalCodexHookGroups += mergeCodexHooks(sourceRoot, pythonCommand, sourceNativeHookBinary);
         }
+        if (nativeHookBinary) handOverToNativeHookBinary(nativeHookBinary.path);
         const useDaemonHooks = process.env.CDE_HOOKS_DAEMON !== '0' && Boolean(nativeHookBinary?.path);
         const antigravityPythonCommand = process.platform === 'win32'
             ? pythonCommand.replace(/python(\.exe)?("?)$/i, (match, ext = '', quote = '') => {

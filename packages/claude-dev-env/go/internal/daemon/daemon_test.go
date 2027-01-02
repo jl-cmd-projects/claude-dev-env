@@ -77,6 +77,56 @@ func TestServerRoundTripUnixAndTCP(t *testing.T) {
 	}
 }
 
+func TestRetireLetsTheOldServerFinishWhileANewOneAnswers(t *testing.T) {
+	stateDir := t.TempDir()
+	release := make(chan struct{})
+	serve := func(name string) (*Server, chan error) {
+		srv := &Server{StateDir: stateDir, Handler: func(req Request) Response {
+			if req.Event == "slow" {
+				<-release
+			}
+			return Response{Stdout: name}
+		}}
+		if _, err := srv.Start(); err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- srv.Serve() }()
+		return srv, done
+	}
+	oldServer, oldDone := serve("old")
+	oldEndpoint, err := ReadEndpoint(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slow := make(chan Response, 1)
+	go func() {
+		resp, _ := CallEndpoint(oldEndpoint, Request{Event: "slow"}, 5*time.Second)
+		slow <- resp
+	}()
+	if err := Retire(stateDir); err != nil {
+		t.Fatalf("Retire failed: %v", err)
+	}
+	if err := Retire(stateDir); err != nil {
+		t.Fatalf("Retire without a server failed: %v", err)
+	}
+	if _, err := Call(stateDir, Request{}, time.Second); err == nil {
+		t.Fatal("a retired server still answered a new call")
+	}
+	newServer, newDone := serve("new")
+	close(release)
+	if resp := <-slow; resp.Stdout != "old" {
+		t.Fatalf("the running call lost its answer: %+v", resp)
+	}
+	oldServer.Stop()
+	<-oldDone
+	if resp, err := Call(stateDir, Request{}, time.Second); err != nil || resp.Stdout != "new" {
+		t.Fatalf("the new server stopped answering: resp=%+v err=%v", resp, err)
+	}
+	newServer.Stop()
+	<-newDone
+}
+
 func TestServerIdleShutdown(t *testing.T) {
 	stateDir := t.TempDir()
 	srv := &Server{

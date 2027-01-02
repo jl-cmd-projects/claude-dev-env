@@ -44,6 +44,13 @@ export function installNativeHookBinary(packageRoot, hooksDirectory) {
     }
 }
 
+export function handOverToNativeHookBinary(binaryPath) {
+    const retirement = spawnSync(binaryPath, ['retire'], { encoding: 'utf8', timeout: 15_000 });
+    if (retirement.status !== 0) {
+        console.warn(`  The running hook program stays in use until it is idle (${retirement.stderr || retirement.error}).`);
+    }
+}
+
 function inlineBinaryArgument(binaryPath, quotePath) {
     return ` ${INLINE_LAUNCHER_ARGUMENT} ${quotePath(binaryPath)} `;
 }

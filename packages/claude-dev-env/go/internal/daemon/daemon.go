@@ -87,7 +87,7 @@ func endpointFilePath(stateDir string) string {
 }
 
 func socketFilePath(stateDir string) string {
-	return filepath.Join(stateDir, "cde-hooks.sock")
+	return filepath.Join(stateDir, fmt.Sprintf("cde-hooks.%d.sock", time.Now().UnixNano()))
 }
 
 func generateToken() (string, error) {
@@ -169,7 +169,7 @@ func (s *Server) cleanup() {
 	if s.endpoint.Network == "unix" && s.endpoint.Address != "" {
 		_ = os.Remove(s.endpoint.Address)
 	}
-	if cur, err := ReadEndpoint(s.StateDir); err == nil && cur.PID == os.Getpid() {
+	if cur, err := ReadEndpoint(s.StateDir); err == nil && cur == s.endpoint {
 		_ = os.Remove(endpointFilePath(s.StateDir))
 	}
 }
@@ -343,6 +343,14 @@ func StopAndWait(stateDir string, timeout time.Duration) (Response, error) {
 		return resp, waitErr
 	}
 	return resp, nil
+}
+
+func Retire(stateDir string) error {
+	err := os.Remove(endpointFilePath(stateDir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 const startLockStaleAfter = 10 * time.Second

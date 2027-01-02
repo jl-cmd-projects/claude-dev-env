@@ -15,7 +15,6 @@ func listenTransport(stateDir string, useTCP bool) (net.Listener, Endpoint, erro
 		return listenLoopbackTCP()
 	}
 	sockPath := socketFilePath(stateDir)
-	_ = os.Remove(sockPath)
 	ln, err := net.Listen("unix", sockPath)
 	if err != nil {
 		return listenLoopbackTCP()
