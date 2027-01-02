@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """PostToolUse dispatcher that hosts the after-write Write/Edit hooks.
 
-Reads the tool payload from stdin once, runs each hosted hook in-process via
-runpy in the fixed order declared in the constants module, aggregates the
+Reads the tool payload from stdin once, runs each hosted hook in-process in
+the fixed order declared in the constants module, aggregates the
 results, and emits one PostToolUse block decision when any hook blocked
 (carrying every blocking reason) or exits zero to allow. When a hosted hook
 exits 2, the dispatcher exits 2 after the whole roster runs, and on
@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import io
 import json
-import runpy
 import sys
 import traceback
 from dataclasses import dataclass, field
@@ -32,6 +31,7 @@ _hooks_directory = str(Path(__file__).resolve().parent.parent)
 if _hooks_directory not in sys.path:
     sys.path.insert(0, _hooks_directory)
 
+from hooks_constants.hosted_hook_runner import run_script_as_main
 from hooks_constants.bash_post_call_dispatcher_constants import (
     ADDITIONAL_CONTEXT_JOIN_SEPARATOR,
 )
@@ -106,7 +106,7 @@ def _run_hook_script(hook_script_path: str) -> tuple[bool, int]:
         The crash flag, then the integer the hook passed to SystemExit, else 0.
     """
     try:
-        runpy.run_path(hook_script_path, run_name="__main__")
+        run_script_as_main(hook_script_path)
     except SystemExit as exit_signal:
         return False, exit_signal.code if isinstance(exit_signal.code, int) else 0
     except Exception as error:
@@ -126,7 +126,7 @@ def run_hosted_hook(
     Sets stdin to a fresh stream over payload_text, sets argv to the hook's
     script path plus its argument tail so a hook reading sys.argv resolves the
     same arguments the live entry passes, captures stdout into a buffer, runs
-    the hook via runpy under __main__, catches SystemExit to record the hook's
+    the hook under __main__, catches SystemExit to record the hook's
     exit code without ending the dispatcher, and catches a non-SystemExit exception
     to log the crash and classify it. Always restores stdin, stdout, and argv
     in the finally block.

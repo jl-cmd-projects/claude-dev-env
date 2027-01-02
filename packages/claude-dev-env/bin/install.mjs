@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, copyFileSync, unlinkSync, rmSync, rmdirSync, renameSync, realpathSync, lstatSync, statSync, constants as filesystemConstants } from 'node:fs';
 import { join, dirname, resolve, relative, basename, isAbsolute, extname, sep } from 'node:path';
 import { homedir } from 'node:os';
-import { execSync, execFileSync, spawnSync } from 'node:child_process';
+import { execSync, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import {
@@ -1626,6 +1626,8 @@ export const RETIRED_HOOK_REGISTRATION_RELATIVE_PATHS = new Set([
     'session/deepen_first_prompt.py',
     'workflow/investigation_tracker_reset.py',
     'observability/instructions_loaded_logger.py',
+    'observability/session_file_edit_tracker.py',
+    'session/session_edit_tracker_cleanup.py',
 ]);
 
 export const MOVED_HOOK_RELATIVE_PATHS = new Set([
@@ -3723,6 +3725,8 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         summary.antigravitySessionStrip = antigravitySessionStrip;
         if (antigravitySessionStrip.installed) {
             console.log(`  \u2713 ${antigravitySessionStrip.targetDirectory} (Antigravity session-strip plugin)`);
+        } else if (antigravitySessionStrip.repositoryRoot) {
+            console.warn(`  ! Antigravity session-strip plugin installer failed: ${antigravitySessionStrip.failure}`);
         }
     }
     if (!selectedGroups && shouldInstallMarketplacePlugin(SECURITY_GUIDANCE_PLUGIN_SPEC)) {
@@ -3832,6 +3836,11 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
             const groupCount = mergeHooks(sourceRoot, pythonCommand, sourceNativeHookBinary);
             totalHookGroups += groupCount;
             totalCodexHookGroups += mergeCodexHooks(sourceRoot, pythonCommand, sourceNativeHookBinary);
+        }
+        if (nativeHookBinary) {
+            spawn(nativeHookBinary.path, ['retire'], { detached: true, stdio: 'ignore', windowsHide: true })
+                .on('error', error => console.warn(`  The running hook program was not handed over (${error.message}).`))
+                .unref();
         }
         const useDaemonHooks = process.env.CDE_HOOKS_DAEMON !== '0' && Boolean(nativeHookBinary?.path);
         const antigravityPythonCommand = process.platform === 'win32'
@@ -3989,11 +3998,12 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         const agentsHubDest = join(AGENTS_HOME, 'AGENTS.md');
         const claudeHubDest = join(CLAUDE_HOME, 'CLAUDE.md');
         const sheetImportLine = existsSync(join(CLAUDE_HOME, CLAUDE_PSTACK_SHEET_NAME))
-            ? `@${CLAUDE_PSTACK_SHEET_NAME}\n`
+            ? `\n@${CLAUDE_PSTACK_SHEET_NAME}\n`
             : '';
-        const claudeHubText = `@${relative(CLAUDE_HOME, agentsHubDest).split(sep).join('/')}\n${sheetImportLine}`;
+        const guidanceText = readFileSync(agentsHubSource, 'utf8');
+        const claudeHubText = `${guidanceText.trimEnd()}\n${sheetImportLine}`;
         const allHubWrites = [
-            { destPath: agentsHubDest, text: readFileSync(agentsHubSource, 'utf8'), label: 'AGENTS.md', role: 'shared guidance' },
+            { destPath: agentsHubDest, text: guidanceText, label: 'AGENTS.md', role: 'shared guidance' },
             { destPath: claudeHubDest, text: claudeHubText, label: 'CLAUDE.md', role: 'hub' },
         ];
         mkdirSync(AGENTS_HOME, { recursive: true });
@@ -4573,8 +4583,9 @@ Profile selection (--profile/--profiles) is mutually exclusive with --target.
 Target selection finishes before any mutation. Each target writes its own manifest
 with package, version, targetIdentity, managedRoot, files, and skills.
 
-The package guidance lands once at ~/.agents/AGENTS.md, and ~/.claude/CLAUDE.md
-holds an import line that loads it. A full install also gives a Claude home
+The package guidance lands at ~/.agents/AGENTS.md, and ~/.claude/CLAUDE.md holds
+the same text, because Claude cloud threads skip an import that leaves ~/.claude.
+A full install also gives a Claude home
 with no pstack-models.md the packaged pstack model sheet, and CLAUDE.md imports
 that sheet whenever it is there. If either guidance file already exists with other
 contents, the installer writes the previous contents to

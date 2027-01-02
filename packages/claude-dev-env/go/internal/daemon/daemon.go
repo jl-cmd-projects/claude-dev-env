@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -87,7 +88,24 @@ func endpointFilePath(stateDir string) string {
 }
 
 func socketFilePath(stateDir string) string {
-	return filepath.Join(stateDir, "cde-hooks.sock")
+	return filepath.Join(stateDir, fmt.Sprintf("cde-hooks.%d.sock", time.Now().UnixNano()))
+}
+
+func removeDeadSockets(stateDir string) {
+	entries, _ := os.ReadDir(stateDir)
+	for _, entry := range entries {
+		isMatch, _ := filepath.Match("cde-hooks*.sock", entry.Name())
+		if !isMatch || entry.Type()&os.ModeSocket == 0 {
+			continue
+		}
+		sockPath := filepath.Join(stateDir, entry.Name())
+		conn, err := net.DialTimeout("unix", sockPath, time.Second)
+		if err == nil {
+			_ = conn.Close()
+		} else if errors.Is(err, syscall.ECONNREFUSED) {
+			_ = os.Remove(sockPath)
+		}
+	}
 }
 
 func generateToken() (string, error) {
@@ -169,7 +187,12 @@ func (s *Server) cleanup() {
 	if s.endpoint.Network == "unix" && s.endpoint.Address != "" {
 		_ = os.Remove(s.endpoint.Address)
 	}
-	if cur, err := ReadEndpoint(s.StateDir); err == nil && cur.PID == os.Getpid() {
+	unlock, ok := acquireStartLock(s.StateDir)
+	if !ok {
+		return
+	}
+	defer unlock()
+	if cur, err := ReadEndpoint(s.StateDir); err == nil && cur == s.endpoint {
 		_ = os.Remove(endpointFilePath(s.StateDir))
 	}
 }
@@ -345,6 +368,27 @@ func StopAndWait(stateDir string, timeout time.Duration) (Response, error) {
 	return resp, nil
 }
 
+func Retire(stateDir string, pingInterval time.Duration) error {
+	unlock, ok := acquireStartLock(stateDir)
+	for deadline := time.Now().Add(2 * startLockStaleAfter); !ok; unlock, ok = acquireStartLock(stateDir) {
+		if time.Now().After(deadline) {
+			return errors.New("the start lock stayed busy")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	ep, err := ReadEndpoint(stateDir)
+	removeErr := os.Remove(endpointFilePath(stateDir))
+	unlock()
+	if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+		return removeErr
+	}
+	for deadline := time.Now().Add(30 * time.Minute); time.Now().Before(deadline) && (err == nil || WasRequestSent(err)); {
+		_, err = CallEndpoint(ep, Request{Action: "ping"}, 3*time.Second)
+		time.Sleep(pingInterval)
+	}
+	return nil
+}
+
 const startLockStaleAfter = 10 * time.Second
 
 func startLockPath(stateDir string) string {
@@ -390,23 +434,20 @@ func EnsureAndCall(stateDir string, binaryPath string, req Request, timeout time
 		}
 		binaryPath = exe
 	}
-	var release func()
-	defer func() {
-		if release != nil {
-			release()
-		}
-	}()
+	isServing := func() bool {
+		_, err := Call(stateDir, Request{Action: "ping"}, time.Second)
+		return err == nil || WasRequestSent(err)
+	}
+	release := func() {}
+	defer func() { release() }()
 	started := false
 	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if resp, err := Call(stateDir, req, timeout); err == nil || WasRequestSent(err) {
-			return resp, err
-		}
+	for time.Now().Before(deadline) && !isServing() {
 		if !started {
 			if unlock, ok := acquireStartLock(stateDir); ok {
 				release = unlock
-				if resp, err := Call(stateDir, req, timeout); err == nil || WasRequestSent(err) {
-					return resp, err
+				if isServing() {
+					break
 				}
 				if err := startDetached(binaryPath, stateDir); err != nil {
 					return Response{}, err
@@ -416,6 +457,7 @@ func EnsureAndCall(stateDir string, binaryPath string, req Request, timeout time
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	release()
 	return Call(stateDir, req, timeout)
 }
 

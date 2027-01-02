@@ -193,7 +193,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 			_, _ = io.WriteString(stderr, resp.Stderr)
 		}
 		return resp.ExitCode
-	case "ping", "stop":
+	case "ping", "stop", "retire":
 		fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 		fs.SetOutput(stderr)
 		stateDir := fs.String("state-dir", daemon.DefaultStateDir(), "")
@@ -206,6 +206,8 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 		)
 		if args[0] == "stop" {
 			resp, err = daemon.StopAndWait(*stateDir, 3*time.Second)
+		} else if args[0] == "retire" {
+			err = daemon.Retire(*stateDir, time.Second)
 		} else {
 			resp, err = daemon.Call(*stateDir, daemon.Request{Action: args[0]}, 3*time.Second)
 		}

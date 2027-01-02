@@ -1,5 +1,33 @@
 # Changelog
 
+## [8.246.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.246.5...claude-dev-env-v8.246.6) (2027-01-02)
+
+
+### Bug Fixes
+
+* **installer:** load the shared guidance in cloud threads too ([#3534](https://github.com/jl-cmd-projects/claude-dev-env/issues/3534)) ([f1a0404](https://github.com/jl-cmd-projects/claude-dev-env/commit/f1a0404908d21b9d91410cd3b39280ec1e1cca63))
+
+## [8.246.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.246.4...claude-dev-env-v8.246.5) (2027-01-02)
+
+
+### Bug Fixes
+
+* **hooks:** clean dead sockets only in the folder the service was given ([612323d](https://github.com/jl-cmd-projects/claude-dev-env/commit/612323d911cf2e40c86df1f606d8ad8f81ff55a9))
+
+## [8.246.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.246.3...claude-dev-env-v8.246.4) (2027-01-02)
+
+
+### Bug Fixes
+
+* **installer:** hand hook calls to the new program after an update ([#3509](https://github.com/jl-cmd-projects/claude-dev-env/issues/3509)) ([f3492cf](https://github.com/jl-cmd-projects/claude-dev-env/commit/f3492cf57ea09f5f69975932f253145cfc330258))
+
+## [8.246.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.246.2...claude-dev-env-v8.246.3) (2027-01-02)
+
+
+### Performance
+
+* cut repeated test runs and speed up the Antigravity strip ([#3516](https://github.com/jl-cmd-projects/claude-dev-env/issues/3516)) ([c489c04](https://github.com/jl-cmd-projects/claude-dev-env/commit/c489c0456bf70f0ac92cb9f9a5d2513be27bbcf8))
+
 ## [8.246.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.246.1...claude-dev-env-v8.246.2) (2027-01-02)
 
 

@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
+from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
 import pytest
@@ -40,6 +42,26 @@ def test_captures_stdout_from_a_printing_hook(tmp_path: Path) -> None:
     hook_run = run_hook_capturing_output(probe_path, "{}")
     assert hook_run.captured_stdout.strip() == printed_payload
     assert hook_run.did_crash is False
+
+
+def test_compiles_an_unchanged_script_once_and_a_changed_script_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second run reads saved bytecode, and an edited script compiles again."""
+    monkeypatch.setattr(sys, "dont_write_bytecode", False)
+    monkeypatch.setattr(sys, "pycache_prefix", None)
+    probe_path = _write_probe(tmp_path, "print(__name__)\n")
+    assert run_hook_capturing_output(probe_path, "{}").captured_stdout == "__main__\n"
+    (bytecode_path,) = (tmp_path / "__pycache__").iterdir()
+    saved_at = bytecode_path.stat().st_mtime_ns
+    run_hook_capturing_output(probe_path, "{}")
+    SourceFileLoader("probe", probe_path).get_code("probe")
+    run_hook_capturing_output(probe_path, "{}")
+    assert bytecode_path.stat().st_mtime_ns == saved_at
+    source_times = (Path(probe_path).stat().st_atime_ns, Path(probe_path).stat().st_mtime_ns)
+    _write_probe(tmp_path, "print('edited')\n")
+    os.utime(probe_path, ns=source_times)
+    assert run_hook_capturing_output(probe_path, "{}").captured_stdout == "edited\n"
 
 
 def test_hook_reads_the_swapped_stdin(tmp_path: Path) -> None:

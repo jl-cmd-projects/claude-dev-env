@@ -38,7 +38,6 @@ no verdict and one line in ``~/.claude/logs/closing-reply-judge.log``::
 
 from __future__ import annotations
 
-import datetime
 import json
 import subprocess
 import tempfile
@@ -47,14 +46,12 @@ from pathlib import Path
 from typing import NamedTuple
 
 from closing_question_round_footer import list_check_text, split_footer
+from closing_reply_judge_child import child_environment, judge_command, log_no_verdict
 from closing_reply_shapes import item_count_under, prompt_asks_for_list
 from hooks_constants.closing_question_round_gate_constants import FOOTER_HEADING_PATTERN, LIST_ITEM_LINE_PATTERN
 from hooks_constants.user_step_wording_constants import LINE_BREAK
 from hooks_constants.open_tasks_stop_gate_constants import OPEN_ITEM_LIST_MINIMUM
 from hooks_constants.closing_reply_judge_constants import (
-    ALL_JUDGE_COMMAND_FLAGS,
-    ALL_JUDGE_ENVIRONMENT_SETTINGS,
-    ALL_LOG_PATH_PARTS,
     ALL_VERDICT_KEYS,
     ANSWER_FENCE_PATTERN,
     ANSWER_IS_ERROR_KEY,
@@ -76,8 +73,6 @@ from hooks_constants.closing_reply_judge_constants import (
     JUDGE_TIMEOUT_SECONDS,
     LIST_SCOPE_KEY,
     LIST_SPAN_KEY,
-    LOG_LINE_TEMPLATE,
-    NO_VERDICT_LOG_TEMPLATE,
     NOT_JSON_REASON,
     NOT_SIGNED_IN_REASON,
     NOTIFICATION_SUMMARY_PATTERN,
@@ -97,7 +92,7 @@ from hooks_constants.closing_reply_judge_constants import (
     VERDICT_SHAPE_REASON,
 )
 from hooks_constants.subprocess_window import hidden_window_creation_flags
-from harness.model_judge import judge_child_environment, judge_executable
+from harness.model_judge import judge_executable
 
 
 class JudgeVerdict(NamedTuple):
@@ -105,24 +100,6 @@ class JudgeVerdict(NamedTuple):
 
     promise_span: str
     list_span: str
-
-
-def _log(diagnostic_text: str) -> None:
-    timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    try:
-        log_path = Path.home().joinpath(*ALL_LOG_PATH_PARTS)
-        log_path.parent.mkdir(parents=True, exist_ok=True)
-        with log_path.open(
-            "a", encoding=CHILD_TEXT_ENCODING, errors=CHILD_DECODE_ERRORS
-        ) as log_file:
-            log_file.write(LOG_LINE_TEMPLATE.format(timestamp=timestamp, text=diagnostic_text))
-    except (OSError, RuntimeError):
-        return
-
-
-def log_no_verdict(reason: str, judge_name: str = CLOSING_REPLY_JUDGE_NAME) -> None:
-    """Write one line to the judge log that names why the judge gave no verdict."""
-    _log(NO_VERDICT_LOG_TEMPLATE.format(judge=judge_name, reason=reason))
 
 
 def _prompt_kind_and_text(prompt_text: str) -> tuple[str, str]:
@@ -183,16 +160,6 @@ def judge_prompt(prompt_text: str, reply_text: str, has_question_tool_call: bool
         indent=JUDGE_DATA_INDENT,
     )
     return JUDGE_PROMPT_TEMPLATE.replace(JUDGE_DATA_PLACEHOLDER, judge_data)
-
-
-def judge_command(claude_path: str) -> list[str]:
-    """Return the ``claude -p`` command for the judge: Haiku at medium effort, JSON out, no tools, hooks, or MCP."""
-    return [claude_path, *ALL_JUDGE_COMMAND_FLAGS]
-
-
-def child_environment() -> dict[str, str]:
-    """Return the judge child's environment: ``judge_child_environment`` with CLAUDE.md files and auto memory off."""
-    return judge_child_environment(ALL_JUDGE_ENVIRONMENT_SETTINGS)
 
 
 def is_judge_available() -> bool:
