@@ -15,7 +15,6 @@ import tempfile
 import threading
 import time
 import urllib.error
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -1277,6 +1276,31 @@ def _accounts_to_read(product: Product, adapter: ProductAdapter, home: Path | No
     return all_roster
 
 
+def _read_at_the_same_time(
+    read_account: Callable[[Account], tuple[Reading, bool]], all_accounts: Sequence[Account]
+) -> list[tuple[Reading, bool]]:
+    """Read each account in its own daemon thread, and return the reads in account order.
+
+    Python joins executor threads when it exits and leaves daemon threads, so
+    Ctrl-C ends the command while a read still waits for its server. An error
+    no reader handles is printed by its thread, and the missing read stops the
+    command.
+    """
+    read_by_account: dict[Account, tuple[Reading, bool]] = {}
+
+    def _keep_read(account: Account) -> None:
+        read_by_account[account] = read_account(account)
+
+    all_threads = [
+        threading.Thread(target=_keep_read, args=(each_account,), daemon=True) for each_account in all_accounts
+    ]
+    for each_thread in all_threads:
+        each_thread.start()
+    for each_thread in all_threads:
+        each_thread.join()
+    return [read_by_account[each_account] for each_account in all_accounts]
+
+
 def read_accounts(
     product: Product,
     adapter: ProductAdapter | None = None,
@@ -1317,10 +1341,7 @@ def read_accounts(
         all_accounts = [each_account for each_account in all_accounts if account_digest(each_account.name) == pinned_account_digest]
         if len(all_accounts) > 1:
             return tuple(Reading(each_account, None, AMBIGUOUS_ACCOUNT_DIGEST_UNREAD_REASON) for each_account in all_accounts)
-    if not all_accounts:
-        return ()
-    with ThreadPoolExecutor(max_workers=len(all_accounts)) as executor:
-        all_reads = list(executor.map(lambda each_account: _read_one_account(each_account, active, all_cache, current), all_accounts))
+    all_reads = _read_at_the_same_time(lambda each_account: _read_one_account(each_account, active, all_cache, current), all_accounts)
     if any(did_read for _reading, did_read in all_reads) and all_state is not None:
         _save_state(broker_state_path(), all_state)
     return tuple(reading for reading, _did_read in all_reads)
