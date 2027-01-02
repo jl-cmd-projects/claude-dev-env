@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -1285,7 +1286,7 @@ def read_accounts(
     home: Path | None = None,
     pinned_account_digest: str | None = None,
 ) -> tuple[Reading, ...]:
-    """Read account meters with a 60-second cache.
+    """Read every account's meter at the same time, with a 60-second cache.
 
     Args:
         product: Product whose accounts are read.
@@ -1311,20 +1312,18 @@ def read_accounts(
     if product is Product.CLAUDE and is_cloud_session():
         return (cloud_session_reading(current),)
     all_cache = all_state.get("meters", {}) if all_state is not None else {}
-    all_readings: list[Reading] = []
-    is_updated = False
     all_accounts = _accounts_to_read(product, active, home)
     if pinned_account_digest is not None:
         all_accounts = [each_account for each_account in all_accounts if account_digest(each_account.name) == pinned_account_digest]
         if len(all_accounts) > 1:
             return tuple(Reading(each_account, None, AMBIGUOUS_ACCOUNT_DIGEST_UNREAD_REASON) for each_account in all_accounts)
-    for each_account in all_accounts:
-        reading, did_read = _read_one_account(each_account, active, all_cache, current)
-        all_readings.append(reading)
-        is_updated = is_updated or did_read
-    if is_updated and all_state is not None:
+    if not all_accounts:
+        return ()
+    with ThreadPoolExecutor(max_workers=len(all_accounts)) as executor:
+        all_reads = list(executor.map(lambda each_account: _read_one_account(each_account, active, all_cache, current), all_accounts))
+    if any(did_read for _reading, did_read in all_reads) and all_state is not None:
         _save_state(broker_state_path(), all_state)
-    return tuple(all_readings)
+    return tuple(reading for reading, _did_read in all_reads)
 
 
 def _session_id_from_json(value: str) -> str | None:

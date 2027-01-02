@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 from datetime import datetime, timedelta, timezone
@@ -1004,6 +1005,31 @@ def test_should_cache_account_reading_under_injected_state_path(
     assert support.read_accounts(Product.CODEX, adapter, all_state=state, now=now)[0].meters is not None
     assert seen == ["one"]
     assert support.broker_state_path().is_file()
+
+
+def test_should_read_every_account_at_the_same_time_in_roster_order(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(support, "broker_state_path", lambda: tmp_path / "broker" / "state.json")
+    percent_left_by_name = {"one": 80.0, "two": 60.0, "three": 40.0}
+    all_accounts = tuple(Account(Product.CODEX, each_name, tmp_path / each_name) for each_name in percent_left_by_name)
+    all_reads_are_open = threading.Barrier(len(all_accounts), timeout=10)
+
+    def reader(selected: Account) -> Meters:
+        all_reads_are_open.wait()
+        percent_left = percent_left_by_name[selected.name]
+        return Meters(percent_left, None, percent_left, None)
+
+    state = support._load_state(support.broker_state_path())
+    readings = support.read_accounts(
+        Product.CODEX,
+        ProductAdapter(lambda: all_accounts, reader, "CODEX_HOME", ()),
+        all_state=state,
+        now=datetime(2026, 10, 3, tzinfo=timezone.utc),
+    )
+
+    assert [(each.account.name, each.meters.weekly_percent_left) for each in readings] == list(percent_left_by_name.items())
+    assert len(support._load_state(support.broker_state_path())["meters"]) == len(all_accounts)
 
 
 def _read_twice(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, all_results: list[object], gap: timedelta) -> object:
