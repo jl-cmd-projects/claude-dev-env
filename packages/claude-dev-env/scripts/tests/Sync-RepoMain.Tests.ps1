@@ -161,7 +161,7 @@ Describe 'Sync-RepoMain' {
         Write-TestFile -RepoPath $fixture.MirrorPath -RelativePath 'tracked.txt' -Content "new`n"
         Write-TestFile -RepoPath $fixture.MirrorPath -RelativePath 'added.txt' -Content "added`n"
 
-        $exitCode = Invoke-SyncScript -Fixture $fixture
+        $exitCode = Invoke-MirrorSyncScript -Fixture $fixture
 
         $exitCode | Should -Be 0
         (Invoke-TestGit -RepoPath $fixture.MirrorPath -Arguments @('rev-parse', 'HEAD')) | Should -Be $fixture.RemoteTip
@@ -174,7 +174,7 @@ Describe 'Sync-RepoMain' {
         Write-TestFile -RepoPath $fixture.MirrorPath -RelativePath 'tracked.txt' -Content "new`n"
         Write-TestFile -RepoPath $fixture.MirrorPath -RelativePath 'added.txt' -Content "local only`n"
 
-        $exitCode = Invoke-SyncScript -Fixture $fixture
+        $exitCode = Invoke-MirrorSyncScript -Fixture $fixture
 
         $exitCode | Should -Be 0
         (Invoke-TestGit -RepoPath $fixture.MirrorPath -Arguments @('rev-parse', 'HEAD')) | Should -Be $fixture.RemoteTip

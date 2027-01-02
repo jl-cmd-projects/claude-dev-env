@@ -14,10 +14,10 @@
     unless -StashDirty is passed. A -Mirror return stashes the tree the old
     checkout left whatever -StashDirty says
   - Uses merge --ff-only (never force, never hard reset, never clean)
-  - When another process already copied in files from a newer remote
-    commit, moves HEAD to the newest such commit with a mixed reset, which
+  - When another process already copied files into a -Mirror tree from a
+    newer remote commit, moves HEAD to the newest such commit with a mixed reset, which
     writes no files and creates no stash. Files that match no commit, or
-    still wait for their copy, stay on disk as tracked changes
+    still wait for their copy, stay on disk
   - When a -Mirror tree diverged from the remote, keeps the old tip under
     refs/mirror-backup/, moves HEAD with a mixed reset, and stashes every
     tracked file that still differs from the remote
@@ -50,8 +50,8 @@
   on the remote tip drops it once every such file matches HEAD. Untracked
   files are never stashed.
   The stash runs only when the fast-forward is going to happen, so an
-  already-up-to-date or diverged run creates no stash entry. A run that
-  finds files copied in from a newer remote commit adopts that commit instead
+  already-up-to-date or diverged run creates no stash entry. A -Mirror run
+  that finds files copied in from a newer remote commit adopts that commit instead
   and creates no stash entry. If the
   fast-forward then fails, the stash is popped back so the edits do not go
   missing; when that pop also fails, the log names the stash entry so the
@@ -308,11 +308,9 @@ function Get-CopiedCommit {
     <#
       Returns the newest commit between the two tips that another process has
       already copied files in from, or nothing when no file was copied. A file
-      counts as copied when its content on disk differs from the local tip and
-      equals the version one of those commits gave it.
-
-      Files still waiting for their copy and files that match no commit never
-      hold the answer back. Paths git prints in quotes are not checked.
+      counts as copied when git reports it changed or untracked and its content
+      equals the version one of those commits gave it. Files still waiting for
+      their copy and files that match no commit never hold the answer back.
     #>
     param(
         [Parameter(Mandatory)]
@@ -320,22 +318,39 @@ function Get-CopiedCommit {
         [Parameter(Mandatory)]
         [string]$RemoteRef
     )
-    $historyOutput = Invoke-GitOrExit -Arguments @('log', '--first-parent', '-m', '--reverse', '--raw', '--no-abbrev', '--no-renames', '--format=commit %H', "$LocalTip..$RemoteRef") `
+    $changedOutput = Invoke-GitOrExit -Arguments @('diff', '--name-only', '--no-renames', '-z', $LocalTip) `
+        -FailureMessage 'cannot list the changed files' -FailureExitCode 1
+    $untrackedOutput = Invoke-GitOrExit -Arguments @('ls-files', '--others', '--exclude-standard', '-z') `
+        -FailureMessage 'cannot list the untracked files' -FailureExitCode 1
+    $allLocalPaths = [System.Collections.Generic.HashSet[string]]::new(
+        [string[]](@(Get-NulSeparatedPaths -Output $changedOutput) + @(Get-NulSeparatedPaths -Output $untrackedOutput)))
+    if ($allLocalPaths.Count -eq 0) {
+        return
+    }
+
+    $historyOutput = Invoke-GitOrExit -Arguments @('log', '--first-parent', '--ancestry-path', '-m', '--reverse', '--raw', '--no-abbrev', '--no-renames', '-z', '--format=commit %H', "$LocalTip..$RemoteRef") `
         -FailureMessage 'cannot list the commits after the local tip' -FailureExitCode 1
     $allCommits = [System.Collections.Generic.List[string]]::new()
     $firstCommitByVersion = [System.Collections.Generic.Dictionary[string, int]]::new()
-    $localBlobByPath = [System.Collections.Generic.Dictionary[string, string]]::new()
-    foreach ($line in $historyOutput -split "`r?`n") {
-        if ($line -match '^commit ([0-9a-f]+)$') {
+    $allCandidatePaths = [System.Collections.Generic.HashSet[string]]::new()
+    $newBlob = $null
+    foreach ($token in $historyOutput -split "`0") {
+        if ($newBlob) {
+            if ($allLocalPaths.Contains($token)) {
+                [void]$allCandidatePaths.Add($token)
+                [void]$firstCommitByVersion.TryAdd("$newBlob $token", $allCommits.Count - 1)
+            }
+            $newBlob = $null
+        }
+        elseif ($token -match '^\s*commit ([0-9a-f]+)\s*$') {
             $allCommits.Add($Matches[1])
         }
-        elseif ($line -match '^:\d+ \d+ ([0-9a-f]+) ([0-9a-f]+) \w+\t([^"].*)$') {
-            $null = $localBlobByPath.TryAdd($Matches[3], $Matches[1])
-            $null = $firstCommitByVersion.TryAdd("$($Matches[2]) $($Matches[3])", $allCommits.Count - 1)
+        elseif ($token -match '^\s*:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) \w+$') {
+            $newBlob = $Matches[1]
         }
     }
 
-    $allPresentPaths = @($localBlobByPath.Keys | Where-Object { Test-Path -LiteralPath (Join-Path $RepoPath $_) -PathType Leaf })
+    $allPresentPaths = @($allCandidatePaths | Where-Object { Test-Path -LiteralPath (Join-Path $RepoPath $_) -PathType Leaf })
     $diskBlobByPath = [System.Collections.Generic.Dictionary[string, string]]::new()
     if ($allPresentPaths.Count -gt 0) {
         $allDiskBlobs = @($allPresentPaths | & $script:gitPath -C $RepoPath hash-object --stdin-paths 2>&1)
@@ -349,11 +364,10 @@ function Get-CopiedCommit {
     }
 
     $newestCopied = -1
-    foreach ($path in $localBlobByPath.Keys) {
-        $localBlob = $localBlobByPath[$path]
-        $diskBlob = if ($diskBlobByPath.ContainsKey($path)) { $diskBlobByPath[$path] } else { '0' * $localBlob.Length }
+    foreach ($path in $allCandidatePaths) {
+        $diskBlob = if ($diskBlobByPath.ContainsKey($path)) { $diskBlobByPath[$path] } else { '0' * $LocalTip.Length }
         $commitIndex = 0
-        if ($diskBlob -ne $localBlob -and $firstCommitByVersion.TryGetValue("$diskBlob $path", [ref]$commitIndex)) {
+        if ($firstCommitByVersion.TryGetValue("$diskBlob $path", [ref]$commitIndex)) {
             $newestCopied = [Math]::Max($newestCopied, $commitIndex)
         }
     }
@@ -367,7 +381,8 @@ function Invoke-AdoptCopiedTree {
       Moves HEAD and the index of a mirror whose files are refreshed by copy to
       the newest commit the copies came from. The mixed reset writes no files,
       so the tree never falls back to older content while programs run from it.
-      A file that still differs afterwards stays on disk as a tracked change.
+      A file that still differs afterwards stays on disk as a tracked change,
+      and a file that commit deleted stays until the copying process removes it.
       Returns false when no file was copied in, and exits 3 on staged changes.
     #>
     param(
@@ -388,7 +403,9 @@ function Invoke-AdoptCopiedTree {
     $null = Invoke-GitOrExit -Arguments @('reset', '-q', $copiedCommit) `
         -FailureMessage "adopting $copiedCommit failed" -FailureExitCode 1
     $differResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z')
-    $allDifferingPaths = @(Get-NulSeparatedPaths -Output $differResult.Output)
+    $deletedResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z', '--diff-filter=D', $LocalTip, $copiedCommit)
+    $allDifferingPaths = @(Get-NulSeparatedPaths -Output $differResult.Output) +
+        @(Get-NulSeparatedPaths -Output $deletedResult.Output | Where-Object { Test-Path -LiteralPath (Join-Path $RepoPath $_) -PathType Leaf })
     $behindCount = Get-GitDecoration -Arguments @('rev-list', '--count', "$copiedCommit..$RemoteRef") -Placeholder '?'
     $subject = Get-GitDecoration -Arguments @('log', '-1', '--format=%h %s') -Placeholder '<subject unavailable>'
     $shownPaths = ($allDifferingPaths | Select-Object -First 20) -join '; '
@@ -601,6 +618,12 @@ if (-not $hasRunLock) {
 
 $env:GIT_TERMINAL_PROMPT = '0'
 $env:GCM_INTERACTIVE = 'never'
+try {
+    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+}
+catch {
+    Write-SyncLog -Level 'WARN' -Message "cannot read git output as UTF-8: $($_.Exception.Message)"
+}
 
 try {
     if (-not (Test-Path -LiteralPath $RepoPath)) {
@@ -666,7 +689,7 @@ try {
         Exit-SyncedRun
     }
 
-    if (Invoke-AdoptCopiedTree -LocalTip $localTip -RemoteRef "$Remote/$Branch") {
+    if ($Mirror -and (Invoke-AdoptCopiedTree -LocalTip $localTip -RemoteRef "$Remote/$Branch")) {
         Exit-SyncedRun
     }
 

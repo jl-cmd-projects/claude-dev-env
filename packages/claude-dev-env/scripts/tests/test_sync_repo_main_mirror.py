@@ -325,7 +325,7 @@ def test_should_follow_the_copied_commit_while_the_remote_is_further_ahead(
     author_path = tmp_path / "author"
     _git(mirror_path, "switch", "-q", "main")
     (author_path / "tracked.txt").write_text("copied\n", encoding="utf-8")
-    (author_path / "added.txt").write_text("added\n", encoding="utf-8")
+    (author_path / "added — é.txt").write_text("added\n", encoding="utf-8")
     _git(author_path, "add", "-A")
     _git(author_path, "commit", "-q", "-m", "copied")
     copied_tip = _git(author_path, "rev-parse", "HEAD")
@@ -334,7 +334,7 @@ def test_should_follow_the_copied_commit_while_the_remote_is_further_ahead(
     _git(author_path, "commit", "-q", "-m", "not copied yet")
     _git(author_path, "push", "-q", "origin", "main")
     (mirror_path / "tracked.txt").write_text("copied\n", encoding="utf-8")
-    (mirror_path / "added.txt").write_text("added\n", encoding="utf-8")
+    (mirror_path / "added — é.txt").write_text("added\n", encoding="utf-8")
     copied_at = (mirror_path / "tracked.txt").stat().st_mtime_ns
     log_path = tmp_path / "sync.log"
 
@@ -346,6 +346,38 @@ def test_should_follow_the_copied_commit_while_the_remote_is_further_ahead(
     assert _git(mirror_path, "status", "--porcelain") == ""
     assert (mirror_path / "tracked.txt").stat().st_mtime_ns == copied_at
     assert "[STASH]" not in log_path.read_text(encoding="utf-8")
+
+
+def test_should_fast_forward_a_clean_tree_whose_tip_is_a_second_parent(
+    tmp_path: Path,
+) -> None:
+    mirror_path, _, _ = _mirror_on_feature_branch_behind_remote(
+        tmp_path, should_advance_remote=False
+    )
+    author_path = tmp_path / "author"
+    _git(author_path, "switch", "-q", "-c", "side")
+    (author_path / "side.txt").write_text("side\n", encoding="utf-8")
+    _git(author_path, "add", "-A")
+    _git(author_path, "commit", "-q", "-m", "side")
+    _git(author_path, "switch", "-q", "main")
+    (author_path / "tracked.txt").write_text("new\n", encoding="utf-8")
+    _git(author_path, "commit", "-q", "-am", "second")
+    _git(author_path, "push", "-q", "origin", "main")
+    _git(mirror_path, "switch", "-q", "main")
+    _git(mirror_path, "pull", "-q", "--ff-only", "origin", "main")
+    _git(author_path, "switch", "-q", "side")
+    _git(author_path, "merge", "-q", "--no-edit", "main")
+    _git(author_path, "push", "-q", "origin", "side:main")
+    (mirror_path / "notes.txt").write_text("untracked\n", encoding="utf-8")
+
+    assert (
+        _run_sync(mirror_path, tmp_path / "sync.log", "-StashDirty", "-Mirror")
+        == _SUCCESS_EXIT_CODE
+    )
+    assert _git(mirror_path, "rev-parse", "HEAD") == _git(
+        author_path, "rev-parse", "HEAD"
+    )
+    assert _git(mirror_path, "status", "--porcelain") == "?? notes.txt"
 
 
 def _mirror_behind_remote_with_a_copied_file_and_a_deleted_file_left(
