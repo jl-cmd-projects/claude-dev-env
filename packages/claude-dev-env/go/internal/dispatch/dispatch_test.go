@@ -160,6 +160,7 @@ func TestDispatchCoversRestoredAndPreviouslyMissingEntries(t *testing.T) {
 		"blocking/chosen_account_gate.py",
 		"session/tracking_nudge.py",
 		"session/child_session_logs_prompt.py",
+		"session/smallest_change_note.py",
 		"lifecycle/push_review_record.py",
 		"blocking/final_reply_gate.py",
 		"blocking/open_tasks_stop_gate.py",
@@ -233,6 +234,7 @@ func TestDispatchCoversRestoredAndPreviouslyMissingEntries(t *testing.T) {
 			"blocking/chosen_account_gate.py",
 			"session/tracking_nudge.py",
 			"session/child_session_logs_prompt.py",
+			"session/smallest_change_note.py",
 		}},
 		{"SubagentStop", `{}`, []string{"lifecycle/push_review_record.py"}},
 		{"Stop", `{}`, []string{

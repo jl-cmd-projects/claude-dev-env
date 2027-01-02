@@ -192,6 +192,18 @@ FAULT_NOTE = (
     " Use the open pull request that holds the code."
     " Steps: ~/.claude/docs/rule-guides/fault-reports.md. Any other question gets only an answer."
 )
+WAKE_OPENING_PATTERN = re.compile(r"<wake\b[^>]*>")
+THREAD_MESSAGE_PATTERN = re.compile(
+    r"\s*(?:</?(?:project|thread)\b[^>]*>\s*)*<message\s([^>]*)>(.*?)</message>", re.DOTALL
+)
+TRIGGERING_MESSAGE_MARKER = 'trigger="true"'
+SMALLEST_CHANGE_NOTE = (
+    "For code changes, make the smallest edit that does what was asked. Unless asked, do not add"
+    " documentation, type annotations, options, refactoring, or defensive checks. Handle failures"
+    " only when external inputs, files, or calls can corrupt state, lose work, or return wrong"
+    " results. Include tests for the change. Copy these lines into the brief of any helper that"
+    " builds the change."
+)
 APOSTROPHE_CLASS = "['’]"
 ALL_PROMISED_REPORT_PATTERNS = tuple(
     re.compile(each_pattern, re.IGNORECASE)

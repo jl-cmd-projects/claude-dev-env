@@ -84,7 +84,7 @@ Branch: the one that ends at {commit}. When another one is checked out there, wo
 Diff: git diff {base} {commit}
 Main command: <the command>. Its output at {commit} is in <file>, and it took {seconds} s.
 Test command: <the command that runs this change's tests here>
-1. Time three runs yourself and take the middle one, because those seconds may come from a busier machine. Then profile one before you read much, and find the few lines that take most of the time. When a run takes over 30 seconds, time it once and profile a smaller input.
+1. Time one run yourself, because those seconds may come from a busier machine. When it takes 30 seconds or less, every time you compare, before and after a change, is the middle of three runs. When it takes longer, every one is a single run, and you profile a smaller input. Then profile before you read much, and find the few lines that take most of the time.
 2. Change those lines with the Edit tool. Look first for work done twice, files or processes opened in a loop, fixed waits, loops a library call can do at once, and independent work that can use every core.
 3. Run the main command, time it the same way and compare its output with the saved one. Undo a change unless the output is the same and the time drops by a tenth or more. Profile again while there is time.
 4. In one message, run the test command, formatter, linter and git hook run --ignore-missing pre-commit. Fix what they report and commit.
