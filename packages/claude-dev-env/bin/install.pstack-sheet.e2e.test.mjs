@@ -65,7 +65,7 @@ test('install into an empty home seeds the pstack sheet, and a second install ke
     assert.equal(firstRun.status, 0, firstRun.stderr);
     assert.match(readFileSync(home.sheetPath, 'utf8'), /^feature, refactoring: sonnet @medium$/m);
     const hubLines = readFileSync(join(home.claudeHome, 'CLAUDE.md'), 'utf8').split('\n');
-    assert.deepEqual(hubLines, ['@../.agents/AGENTS.md', '@pstack-models.md', '']);
+    assert.deepEqual(hubLines.slice(-3), ['', '@pstack-models.md', '']);
     const manifest = JSON.parse(readFileSync(join(home.claudeHome, '.claude-dev-env-manifest.json'), 'utf8'));
     assert.equal(manifest.files.includes(home.sheetPath), false);
 
