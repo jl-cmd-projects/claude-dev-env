@@ -307,15 +307,21 @@ function Get-NulSeparatedPaths {
     return @($Output -split "`0" | Where-Object { $_ })
 }
 
-function Get-CopiedCommit {
+function Invoke-AdoptCopiedTree {
     <#
-      Returns the newest commit between the two tips that another process has
-      already copied files in from, or nothing when no file was copied. A file
-      counts as copied when git reports it changed or untracked and its content
-      equals the version one of those commits gave it. Files still waiting for
-      their copy and files that match no commit never hold the answer back.
-      Only commits on the first-parent line count, so a draft commit of a merged
-      branch is never adopted.
+      Moves HEAD and the index of a mirror whose files are refreshed by copy to
+      the newest commit the copies came from. The mixed reset writes no files,
+      so the tree never falls back to older content while programs run from it.
+
+      A file counts as copied when git reports it changed or untracked and its
+      content equals the version a commit after the local tip gave it. Only
+      commits on the first-parent line count, so a draft commit of a merged
+      branch is never adopted. Every other file stays on disk as it is, and a
+      file the adopted commit deleted stays until the copying process removes it.
+
+      Returns false when no file was copied in, and exits 3 on staged changes.
+      An index that equals a newer remote commit is no staged change: an
+      earlier adoption stopped after it wrote the index and before HEAD moved.
     #>
     param(
         [Parameter(Mandatory)]
@@ -327,85 +333,43 @@ function Get-CopiedCommit {
         -FailureMessage 'cannot list the changed files' -FailureExitCode 1
     $untrackedOutput = Invoke-GitOrExit -Arguments @('ls-files', '--others', '--exclude-standard', '-z') `
         -FailureMessage 'cannot list the untracked files' -FailureExitCode 1
-    $allLocalPaths = [System.Collections.Generic.HashSet[string]]::new(
-        [string[]](@(Get-NulSeparatedPaths -Output $changedOutput) + @(Get-NulSeparatedPaths -Output $untrackedOutput)))
+    $allLocalPaths = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-NulSeparatedPaths -Output "$changedOutput`0$untrackedOutput"))
     if ($allLocalPaths.Count -eq 0) {
-        return
-    }
-
-    $historyOutput = Invoke-GitOrExit -Arguments @('log', '--first-parent', '--ancestry-path', '-m', '--reverse', '--raw', '--no-abbrev', '--no-renames', '-z', '--format=commit %H', "$LocalTip..$RemoteRef") `
-        -FailureMessage 'cannot list the commits after the local tip' -FailureExitCode 1
-    $allCommits = [System.Collections.Generic.List[string]]::new()
-    $firstCommitByVersion = [System.Collections.Generic.Dictionary[string, int]]::new()
-    $allCandidatePaths = [System.Collections.Generic.HashSet[string]]::new()
-    $newBlob = $null
-    foreach ($token in $historyOutput -split "`0") {
-        if ($newBlob) {
-            if ($allLocalPaths.Contains($token)) {
-                [void]$allCandidatePaths.Add($token)
-                [void]$firstCommitByVersion.TryAdd("$newBlob $token", $allCommits.Count - 1)
-            }
-            $newBlob = $null
-        }
-        elseif ($token -match '^\s*commit ([0-9a-f]+)\s*$') {
-            $allCommits.Add($Matches[1])
-        }
-        elseif ($token -match '^\s*:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) \w+$') {
-            $newBlob = $Matches[1]
-        }
-    }
-
-    $allPresentPaths = @($allCandidatePaths | Where-Object { Test-Path -LiteralPath (Join-Path $RepoPath $_) -PathType Leaf })
-    $diskBlobByPath = [System.Collections.Generic.Dictionary[string, string]]::new()
-    if ($allPresentPaths.Count -gt 0) {
-        $allDiskBlobs = @($allPresentPaths | & $script:gitPath -C $RepoPath hash-object --stdin-paths 2>$null)
-        if ($LASTEXITCODE -ne 0 -or $allDiskBlobs.Count -ne $allPresentPaths.Count) {
-            Write-SyncLog -Level 'ERROR' -Message "cannot hash the files on disk: git hashed $($allDiskBlobs.Count) of $($allPresentPaths.Count)"
-            exit 1
-        }
-        for ($index = 0; $index -lt $allPresentPaths.Count; $index++) {
-            $diskBlobByPath[$allPresentPaths[$index]] = $allDiskBlobs[$index]
-        }
-    }
-
-    $newestCopied = -1
-    foreach ($path in $allCandidatePaths) {
-        $diskBlob = if ($diskBlobByPath.ContainsKey($path)) { $diskBlobByPath[$path] } else { '0' * $LocalTip.Length }
-        $commitIndex = 0
-        if ($firstCommitByVersion.TryGetValue("$diskBlob $path", [ref]$commitIndex)) {
-            $newestCopied = [Math]::Max($newestCopied, $commitIndex)
-        }
-    }
-    if ($newestCopied -ge 0) {
-        return $allCommits[$newestCopied]
-    }
-}
-
-function Invoke-AdoptCopiedTree {
-    <#
-      Moves HEAD and the index of a mirror whose files are refreshed by copy to
-      the newest commit the copies came from. The mixed reset writes no files,
-      so the tree never falls back to older content while programs run from it.
-      A file that still differs afterwards stays on disk as a tracked change,
-      and a file that commit deleted stays until the copying process removes it.
-      Returns false when no file was copied in, and exits 3 on staged changes.
-      An index that equals a newer remote commit is no staged change: an
-      earlier adoption stopped after it wrote the index and before HEAD moved.
-    #>
-    param(
-        [Parameter(Mandatory)]
-        [string]$LocalTip,
-        [Parameter(Mandatory)]
-        [string]$RemoteRef
-    )
-    $copiedCommit = Get-CopiedCommit -LocalTip $LocalTip -RemoteRef $RemoteRef
-    if (-not $copiedCommit) {
         return $false
     }
+
+    $historyOutput = Invoke-GitOrExit -Arguments @('log', '--first-parent', '--ancestry-path', '-m', '--raw', '--no-abbrev', '--no-renames', '-z', '--format=tree %T commit %H',"$LocalTip..$RemoteRef") `
+        -FailureMessage 'cannot list the commits after the local tip' -FailureExitCode 1
+    $commitByBlobByPath = [hashtable]::new([System.StringComparer]::Ordinal)
+    foreach ($record in [regex]::Matches($historyOutput, 'commit (\w+)|:\d+ \d+ \w+ (\w+) \w+\0([^\0]+)')) {
+        $path = $record.Groups[3].Value
+        if (-not $path) {
+            $commit = $record
+        }
+        elseif ($allLocalPaths.Contains($path)) {
+            $commitByBlobByPath[$path] ??= @{}
+            $commitByBlobByPath[$path][$record.Groups[2].Value] = $commit
+        }
+    }
+
+    $allPresentPaths, $allAbsentPaths = @($commitByBlobByPath.Keys).Where({ Test-Path -LiteralPath (Join-Path $RepoPath $_) -PathType Leaf }, 'Split')
+    $allDiskBlobs = @($allPresentPaths | & $script:gitPath -C $RepoPath hash-object --stdin-paths 2>$null)
+    if ($LASTEXITCODE -ne 0 -or $allDiskBlobs.Count -ne $allPresentPaths.Count) {
+        Write-SyncLog -Level 'ERROR' -Message "cannot hash the files on disk: git hashed $($allDiskBlobs.Count) of $($allPresentPaths.Count)"
+        exit 1
+    }
+    $blobIndex = 0
+    $allCopiedCommits = @(
+        foreach ($path in $allPresentPaths) { $commitByBlobByPath[$path][$allDiskBlobs[$blobIndex++]] }
+        foreach ($path in $allAbsentPaths) { $commitByBlobByPath[$path]['0' * $LocalTip.Length] }
+    )
+    $newestCopied = $allCopiedCommits | Where-Object { $_ } | Sort-Object -Property Index | Select-Object -First 1
+    if (-not $newestCopied) {
+        return $false
+    }
+    $copiedCommit = $newestCopied.Groups[1].Value
     $stagedResult = Invoke-Git -Arguments @('diff', '--cached', '--quiet')
-    $indexTree = Invoke-Git -Arguments @('write-tree')
-    $allRemoteTrees = Invoke-Git -Arguments @('log', '--format=%T', "$LocalTip..$RemoteRef")
-    if ($stagedResult.ExitCode -ne 0 -and $indexTree.Output -notin ($allRemoteTrees.Output -split "`r?`n")) {
+    if ($stagedResult.ExitCode -ne 0 -and -not $historyOutput.Contains("tree $((Invoke-Git -Arguments @('write-tree')).Output) commit")) {
         Write-SyncLog -Level 'SKIP' -Message 'adopt refused: the index holds staged changes'
         exit 3
     }
@@ -417,9 +381,9 @@ function Invoke-AdoptCopiedTree {
         @(Get-NulSeparatedPaths -Output $deletedResult.Output | Where-Object { Test-Path -LiteralPath (Join-Path $RepoPath $_) -PathType Leaf })
     $behindCount = Get-GitDecoration -Arguments @('rev-list', '--count', "$copiedCommit..$RemoteRef") -Placeholder '?'
     $subject = Get-GitDecoration -Arguments @('log', '-1', '--format=%h %s') -Placeholder '<subject unavailable>'
-    $shownPaths = ($allDifferingPaths | Select-Object -First 20) -join '; '
     Write-SyncLog -Level 'OK' -Message "$Branch $LocalTip -> $copiedCommit adopted without writing files, $behindCount commit(s) behind $RemoteRef | $subject"
     if ($allDifferingPaths.Count -gt 0) {
+        $shownPaths = ($allDifferingPaths | Select-Object -First 20) -join '; '
         Write-SyncLog -Level 'INFO' -Message "$($allDifferingPaths.Count) file(s) left as they are, still waiting for their copy or edited here: $shownPaths"
     }
     return $true
