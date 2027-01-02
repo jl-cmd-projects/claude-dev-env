@@ -153,10 +153,7 @@ def _select_changes(
          constants.GIT_ZERO_TERMINATED_FLAG, constants.GIT_SEPARATOR]
     )
     all_records = _parse_change_records(git_bytes_for(repository_root, tuple(all_arguments)))
-    with open_blob_batch(repository_root) as blob_batch:
-        return _documents_from_changes(
-            repository_root, all_records, is_staged, base_revision, blob_batch
-        )
+    return _documents_from_changes(repository_root, all_records, is_staged, base_revision)
 
 
 def _parse_change_records(raw_bytes: bytes) -> tuple[tuple[str, tuple[str, ...]], ...]:
@@ -183,17 +180,17 @@ def _documents_from_changes(
     all_records: tuple[tuple[str, tuple[str, ...]], ...],
     is_staged: bool,
     base_revision: str | None,
-    blob_batch: subprocess.Popen[bytes],
 ) -> DocumentSet:
     prior_revision = head_revision(repository_root) if is_staged else base_revision
     all_documents: list[Document] = []
     all_deleted_paths: list[PurePosixPath] = []
     all_renamed_paths: list[tuple[PurePosixPath, PurePosixPath]] = []
-    for each_status, each_paths in all_records:
-        _append_change(
-            repository_root, each_status, each_paths, is_staged, prior_revision, blob_batch,
-            all_documents, all_deleted_paths, all_renamed_paths,
-        )
+    with open_blob_batch(repository_root) as blob_batch:
+        for each_status, each_paths in all_records:
+            _append_change(
+                repository_root, each_status, each_paths, is_staged, prior_revision, blob_batch,
+                all_documents, all_deleted_paths, all_renamed_paths,
+            )
     selection_kind = SelectionKind.STAGED if is_staged else SelectionKind.BASE
     return DocumentSet(
         tuple(all_documents), selection_kind, repository_root,

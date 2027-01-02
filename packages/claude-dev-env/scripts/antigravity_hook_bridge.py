@@ -693,21 +693,22 @@ def _run_event_hooks(
     A hook whose run fails keeps the no-verdict outcome, so it cannot hide another's deny.
     """
     event, cwd = str(all_stdin_fields["hook_event_name"]), str(all_stdin_fields["cwd"])
-    all_threads: list[threading.Thread] = []
-    all_outcomes: list[dict[str, str]] = []
+    all_calls = [
+        (*each_hook, all_stdin_fields, each_project_dir, cwd)
+        for each_path, each_project_dir in all_sources
+        for each_hook in _collect_commands(each_path, event, all_tool_names)
+        if is_wanted(each_hook[0])
+    ]
+    all_outcomes = [ALL_NO_VERDICT_FIELDS] * len(all_calls)
 
-    def run_hook(index: int, command: str, timeout: int, project_dir: Path | None) -> None:
-        all_outcomes[index] = _run_hook_command(
-            command, timeout, all_stdin_fields, project_dir, cwd
-        )
+    def run_hook(index: int) -> None:
+        all_outcomes[index] = _run_hook_command(*all_calls[index])
 
-    for each_path, each_project_dir in all_sources:
-        for each_hook in _collect_commands(each_path, event, all_tool_names):
-            if is_wanted(each_hook[0]):
-                hook_call = (len(all_outcomes), *each_hook, each_project_dir)
-                all_outcomes.append(dict(ALL_NO_VERDICT_FIELDS))
-                all_threads.append(threading.Thread(target=run_hook, args=hook_call))
-                all_threads[-1].start()
+    all_threads = [
+        threading.Thread(target=run_hook, args=(each_index,)) for each_index in range(len(all_calls))
+    ]
+    for each_thread in all_threads:
+        each_thread.start()
     for each_thread in all_threads:
         each_thread.join()
     return all_outcomes
