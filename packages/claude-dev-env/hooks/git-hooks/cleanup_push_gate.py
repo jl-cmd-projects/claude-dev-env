@@ -395,10 +395,14 @@ def _lean_branch_below(
     all_own_commits = ask_git(["rev-list", "--first-parent", f"{base_tip}..{commit_sha}"]).split()
     if not all_own_commits:
         return ""
-    listed = ask_git([*lean.ALL_BRANCHES_BELOW_QUERY, f"--merged={commit_sha}", f"--contains={all_own_commits[-1]}", "refs/remotes"])
+    first_own = all_own_commits[-1]
+    all_stack_commits = {first_own, *ask_git(["rev-list", "--ancestry-path", f"{first_own}..{commit_sha}"]).split()}
+    listed = ask_git([*lean.ALL_BRANCHES_BELOW_QUERY, "refs/remotes"])
     branch_by_tip: dict[str, str] = {}
     own_tips = {commit_sha}
     for each_tip, each_ref in map(str.split, listed.splitlines()):
+        if each_tip not in all_stack_commits:
+            continue
         branch = each_ref.split("/", 3)[-1]
         is_skipped = f"{LOCAL_BRANCH_REFERENCE_PREFIX}{branch}".startswith(ALL_SKIP_REF_PREFIXES)
         if branch == pushed_branch:
