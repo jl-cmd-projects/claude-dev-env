@@ -15,6 +15,7 @@ import threading
 from collections.abc import Callable, Iterable, Iterator
 from io import DEFAULT_BUFFER_SIZE
 from pathlib import Path
+from queue import SimpleQueue
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
@@ -26,6 +27,7 @@ if _hooks_directory not in sys.path:
 from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS,
     ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS,
+    ALL_EVENTS_A_REFUSAL_ENDS,
     ALL_MCP_EAGER_GITHUB_PATTERNS,
     ANTIGRAVITY_GENERIC_TYPE,
     ANTIGRAVITY_HOOK_BRIDGE_ENV,
@@ -633,13 +635,7 @@ def _parse_hook_verdict(stdout: str, stderr: str, returncode: int) -> dict[str, 
     }
 
 
-def _run_hook_command(
-    command: str,
-    timeout_seconds: int,
-    all_stdin_fields: dict[str, object],
-    project_dir: Path | None,
-    cwd: str | None,
-) -> dict[str, str]:
+def _start_hook(command: str, project_dir: Path | None, cwd: str | None) -> subprocess.Popen[str] | None:
     process_env = os.environ.copy()
     process_env.setdefault(CLAUDE_CODE_REMOTE_ENV, "true")
     process_env[ANTIGRAVITY_HOOK_BRIDGE_ENV] = ANTIGRAVITY_HOOK_BRIDGE_ENV_VALUE
@@ -664,21 +660,47 @@ def _run_hook_command(
         executable, arguments = command[1:].split('"', 1)
         hook_invocation = [executable, *arguments.split()]
     try:
-        completed = subprocess.run(
+        return subprocess.Popen(
             hook_invocation,
-            input=json.dumps(all_stdin_fields),
-            capture_output=True,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             encoding="utf-8",
             errors="replace",
-            timeout=timeout_seconds,
             env=process_env,
             cwd=run_cwd,
-            check=False,
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
-        return _parse_hook_verdict(completed.stdout, completed.stderr, completed.returncode)
-    except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired):
-        return {"decision": DECISION_ALLOW, "reason": "", "context": ""}
+    except (OSError, ValueError):
+        return None
+
+
+def _hook_outcome(
+    hook: subprocess.Popen[str] | None, stdin_text: str, timeout_seconds: int
+) -> dict[str, str]:
+    """Return a hook's verdict, where a hook that failed or ran out of time has none."""
+    if hook is not None:
+        try:
+            stdout, stderr = hook.communicate(stdin_text, timeout_seconds)
+            return _parse_hook_verdict(stdout, stderr, hook.returncode)
+        except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired):
+            hook.kill()
+            hook.wait()
+    return {"decision": DECISION_ALLOW, "reason": "", "context": ""}
+
+
+def _settle(
+    finished: SimpleQueue[tuple[int, dict[str, str]]],
+    position: int,
+    hook: subprocess.Popen[str] | None,
+    stdin_text: str,
+    timeout_seconds: int,
+) -> None:
+    outcome: dict[str, str] = {}
+    try:
+        outcome = _hook_outcome(hook, stdin_text, timeout_seconds)
+    finally:
+        finished.put((position, outcome))
 
 
 def _run_event_hooks(
@@ -686,29 +708,39 @@ def _run_event_hooks(
     all_stdin_fields: dict[str, object],
     all_tool_names: tuple[str, ...] = (),
     is_wanted: Callable[[str], bool] = bool,
-) -> Iterator[dict[str, str]]:
-    """Run hooks side by side, yield outcomes in settings order, and let an exit leave the rest.
+) -> list[dict[str, str]]:
+    """Run an event's hooks side by side and return their outcomes in settings order.
 
-    A hook that could not be run yields an empty outcome, which fails the caller that reads it.
+    Where a refusal settles the event, the first one to arrive stops the hooks still running.
     """
     event, cwd = str(all_stdin_fields["hook_event_name"]), str(all_stdin_fields["cwd"])
-    all_calls = [
-        ({}, *each_hook, all_stdin_fields, each_project_dir, cwd)
+    all_commands = [
+        (*each_hook, each_project_dir)
         for each_path, each_project_dir in all_sources
         for each_hook in _collect_commands(each_path, event, all_tool_names)
         if is_wanted(each_hook[0])
     ]
-    all_threads = [
-        threading.Thread(
-            target=lambda outcome, *call: outcome.update(_run_hook_command(*call)), args=each_call, daemon=True
-        )
-        for each_call in all_calls
-    ]
-    for each_thread in all_threads:
-        each_thread.start()
-    for each_thread, (each_outcome, *_) in zip(all_threads, all_calls):
-        each_thread.join()
-        yield each_outcome
+    stdin_text = json.dumps(all_stdin_fields)
+    finished: SimpleQueue[tuple[int, dict[str, str]]] = SimpleQueue()
+    all_hooks: list[subprocess.Popen[str] | None] = []
+    outcome_by_position: dict[int, dict[str, str]] = {}
+
+    try:
+        for each_position, (each_command, each_timeout, each_project_dir) in enumerate(all_commands):
+            hook = _start_hook(each_command, each_project_dir, cwd)
+            all_hooks.append(hook)
+            threading.Thread(
+                target=_settle, args=(finished, each_position, hook, stdin_text, each_timeout), daemon=True
+            ).start()
+        while len(outcome_by_position) < len(all_hooks):
+            position, outcome = finished.get()
+            outcome_by_position[position] = outcome
+            if event in ALL_EVENTS_A_REFUSAL_ENDS and outcome.get("decision") == DECISION_DENY:
+                break
+    finally:
+        for each_hook in filter(None, all_hooks):
+            each_hook.kill()
+    return [outcome_by_position[each_position] for each_position in sorted(outcome_by_position)]
 
 
 def _base_claude_payload(
@@ -1095,13 +1127,8 @@ def _run_subagent_stop_hooks(
     claude_payload["last_assistant_message"] = message_body
     contexts: list[str] = []
     for each_command, each_timeout, each_project_dir in all_commands:
-        outcome = _run_hook_command(
-            each_command,
-            each_timeout,
-            claude_payload,
-            each_project_dir,
-            default_cwd,
-        )
+        hook = _start_hook(each_command, each_project_dir, default_cwd)
+        outcome = _hook_outcome(hook, json.dumps(claude_payload), each_timeout)
         if outcome["context"]:
             contexts.append(outcome["context"])
     return contexts
@@ -1229,8 +1256,7 @@ def _dispatch_pre_tool_use(
             str(claude_payload["transcript_path"])
         )
     candidates = (claude_name, raw_name) if raw_name != claude_name else (claude_name,)
-    ask_reason = ""
-    for each_outcome in _run_event_hooks(
+    all_outcomes = _run_event_hooks(
         all_sources,
         claude_payload,
         candidates,
@@ -1238,14 +1264,15 @@ def _dispatch_pre_tool_use(
             each_skipped in each_command
             for each_skipped in ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS
         ),
-    ):
+    )
+    for each_outcome in all_outcomes:
         _append_advisory(conversation_id, each_outcome["context"])
-        if each_outcome["decision"] == "deny":
-            return {"decision": "deny", "reason": each_outcome["reason"] or "Blocked by hook."}
-        if each_outcome["decision"] == "ask" and not ask_reason:
-            ask_reason = each_outcome["reason"] or "Confirmation required by hook."
-    if ask_reason:
-        return {"decision": "ask", "reason": ask_reason}
+    for each_decision, each_fallback in (
+        ("deny", "Blocked by hook."), ("ask", "Confirmation required by hook."),
+    ):
+        for each_outcome in all_outcomes:
+            if each_outcome["decision"] == each_decision:
+                return {"decision": each_decision, "reason": each_outcome["reason"] or each_fallback}
     return {"decision": "allow"}
 
 

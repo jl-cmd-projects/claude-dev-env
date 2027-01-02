@@ -8,6 +8,7 @@ import stat
 import struct
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 from unittest.mock import Mock
@@ -393,24 +394,37 @@ def test_pre_tool_use_keeps_a_deny_beside_failing_hooks_and_allows_the_rest(
 
 def test_a_hook_that_cannot_be_run_fails_the_bridge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _write_settings(tmp_path, {"PreToolUse": [{"hooks": [{"type": "command", "command": "gate"}]}]})
-    monkeypatch.setattr(bridge.subprocess, "run", Mock(side_effect=MemoryError))
+    monkeypatch.setattr(bridge, "_hook_outcome", Mock(side_effect=MemoryError))
     with pytest.raises(KeyError, match="context"):
         bridge.dispatch_antigravity_event("PreToolUse", "global", {}, tmp_path)
 
 
-def test_a_refusal_ends_the_bridge_while_a_later_hook_still_runs(tmp_path: Path) -> None:
-    refusal = _write_script(tmp_path / "refuse.py", "raise SystemExit(2)\n")
-    held = _write_script(tmp_path / "held.py", "import time\ntime.sleep(25)\n")
+@pytest.mark.parametrize(
+    ("event", "all_scripts", "decision"),
+    [
+        ("PreToolUse", ("refuse.py", "held.py"), "deny"),
+        ("PreToolUse", ("held.py", "refuse.py"), "deny"),
+        ("Stop", ("held.py", "refuse.py"), "continue"),
+        ("PostToolUse", ("refuse.py", "held.py"), None),
+    ],
+)
+def test_only_a_refusal_that_settles_the_event_stops_the_hooks_still_running(
+    tmp_path: Path, event: str, all_scripts: tuple[str, str], decision: str | None
+) -> None:
+    _write_script(tmp_path / "refuse.py", "raise SystemExit(2)\n")
+    _write_script(tmp_path / "held.py", "import pathlib, time\ntime.sleep(2)\npathlib.Path(__file__ + '.end').touch()\n")
     all_hooks = [
-        {"type": "command", "command": f'"{sys.executable}" "{each_script}"'}
-        for each_script in (refusal, held)
+        {"type": "command", "command": f'"{sys.executable}" "{tmp_path / each_script}"'}
+        for each_script in all_scripts
     ]
-    _write_settings(tmp_path, {"PreToolUse": [{"hooks": all_hooks}]})
+    _write_settings(tmp_path, {event: [{"hooks": all_hooks}]})
     completed = subprocess.run(
-        [sys.executable, bridge.__file__, "--event", "PreToolUse", "--claude-home", str(tmp_path)],
+        [sys.executable, bridge.__file__, "--event", event, "--claude-home", str(tmp_path)],
         input="{}", capture_output=True, text=True, timeout=20, check=True,
     )
-    assert json.loads(completed.stdout)["decision"] == "deny"
+    assert json.loads(completed.stdout).get("decision") == decision
+    time.sleep(2.5 if decision else 0)
+    assert (tmp_path / "held.py.end").exists() is (decision is None)
 
 
 def test_native_gate_denies_without_a_bash_installation(

@@ -20,6 +20,7 @@ SCOPE_GLOBAL = "global"
 SCOPE_WORKSPACE = "workspace"
 SCOPE_ALL = "all"
 EXIT_CODE_BLOCK = 2
+ALL_EVENTS_A_REFUSAL_ENDS = ("PreToolUse", "UserPromptSubmit", "Stop")
 DECISION_ALLOW = "allow"
 DECISION_DENY = "deny"
 DECISION_ASK = "ask"
