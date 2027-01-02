@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.246.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.246.3...claude-dev-env-v8.246.4) (2027-01-02)
+
+
+### Bug Fixes
+
+* **installer:** hand hook calls to the new program after an update ([#3509](https://github.com/jl-cmd-projects/claude-dev-env/issues/3509)) ([f3492cf](https://github.com/jl-cmd-projects/claude-dev-env/commit/f3492cf57ea09f5f69975932f253145cfc330258))
+
 ## [8.246.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.246.2...claude-dev-env-v8.246.3) (2027-01-02)
 
 
