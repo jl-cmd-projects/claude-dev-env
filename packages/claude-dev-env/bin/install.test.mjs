@@ -67,6 +67,7 @@ import {
     SKILL_LOAD_BLOCK_END,
     SKILL_LOAD_BLOCK_START,
 } from './codex-skill-load-block.mjs';
+import '../tests/standing-rules-off.mjs';
 
 
 test('installer reports the authoritative Git hook names', () => {

@@ -29,6 +29,7 @@ import {
     INSTALL_GROUPS,
     pythonFileAndPrefixArguments,
 } from './install.mjs';
+import '../tests/standing-rules-off.mjs';
 
 const THIS_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const INSTALLER_PATH = join(THIS_DIRECTORY, 'install.mjs');

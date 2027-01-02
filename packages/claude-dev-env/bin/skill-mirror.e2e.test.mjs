@@ -21,6 +21,7 @@ import {
     hasCodexImplicitInvocationDisabled,
     isModelInvocationDisabled,
 } from './skill-invocation-policy.mjs';
+import '../tests/standing-rules-off.mjs';
 
 const BIN_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const PACKAGE_DIRECTORY = dirname(BIN_DIRECTORY);

@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectPython, RETIRED_HOOK_STAND_IN_MARKER } from './install.mjs';
+import '../tests/standing-rules-off.mjs';
 const THIS_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const INSTALLER_PATH = join(THIS_DIRECTORY, 'install.mjs');
 const INSTALLER_PROCESS_TIMEOUT_MS = 120_000;

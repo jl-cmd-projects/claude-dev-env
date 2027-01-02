@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import '../tests/standing-rules-off.mjs';
 
 const PACKAGE_DIRECTORY = dirname(dirname(fileURLToPath(import.meta.url)));
 const SKILL_PATH_SEGMENTS = ['.agents', 'skills', 'pr-visual'];
