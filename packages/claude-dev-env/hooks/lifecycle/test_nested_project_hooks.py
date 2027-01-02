@@ -1203,6 +1203,30 @@ def test_should_give_a_late_gate_the_whole_time_left_when_no_other_gate_matches(
     assert all_seconds_left["beta"] > run_budget * 0.9
 
 
+def test_should_read_a_curly_quote_when_standard_input_is_not_utf8(
+    tmp_path: pathlib.Path,
+) -> None:
+    _make_checkout(
+        tmp_path,
+        "alpha",
+        {"UserPromptSubmit": [_command_group("", "echo refused >&2; exit 2")]},
+    )
+    hook_environment = dict(os.environ)
+    hook_environment["CLAUDE_PROJECT_DIR"] = str(tmp_path)
+    hook_environment["PYTHONIOENCODING"] = "cp1252"
+    payload = _user_prompt_submit_payload("say \u201chello\u201d")
+    completed_process = subprocess.run(
+        [sys.executable, str(HOOK_SCRIPT_PATH)],
+        input=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        capture_output=True,
+        env=hook_environment,
+        check=False,
+        timeout=60,
+    )
+    assert b"Traceback" not in completed_process.stderr
+    assert b"refused" in completed_process.stdout + completed_process.stderr
+
+
 def test_should_keep_the_whole_prompt_budget_for_a_late_checkout_prompt_hook(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -545,7 +545,7 @@ def main() -> None:
     session_directory_text = os.environ.get(PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE)
     if not session_directory_text:
         sys.exit(0)
-    payload_text = sys.stdin.read()
+    payload_text = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     verdict = forward_nested_hooks(Path(session_directory_text), payload_text, forward_siblings)
     if verdict.stdout_text:
         sys.stdout.write(verdict.stdout_text)

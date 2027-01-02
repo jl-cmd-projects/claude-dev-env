@@ -11,8 +11,11 @@ import (
 const transcriptTailBytes = 1_000_000
 
 func isSilentCall(transcriptPath, toolUseID string) bool {
+	if toolUseID == "" {
+		return false
+	}
 	file, err := os.Open(transcriptPath)
-	if err != nil || toolUseID == "" {
+	if err != nil {
 		return false
 	}
 	defer file.Close()

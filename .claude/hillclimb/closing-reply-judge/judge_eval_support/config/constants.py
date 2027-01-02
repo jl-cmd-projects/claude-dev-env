@@ -58,6 +58,7 @@ MISSED_PREFIX = "MISS "
 NO_CLAUDE_MESSAGE = "no signed-in claude on PATH"
 ALL_DIGEST_SOURCES = (
     BLOCKING_DIRECTORY / "closing_reply_judge.py",
+    BLOCKING_DIRECTORY / "closing_reply_judge_child.py",
     BLOCKING_DIRECTORY / "closing_reply_shapes.py",
     BLOCKING_DIRECTORY / "closing_question_round_footer.py",
     BLOCKING_DIRECTORY / "closing_question_round_open_items.py",

@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestStartRemovesOnlyTheSocketsOfDeadServers(t *testing.T) {
+func TestStartRemovesDeadSockets(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows servers listen on TCP")
 	}
