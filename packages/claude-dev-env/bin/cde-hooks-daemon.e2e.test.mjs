@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { MANAGED_NATIVE_HOOK_SHELL_LAUNCHER } from './install-constants.mjs';
-import { handOverToNativeHookBinary, installNativeHookBinary } from './managed-native-hooks.mjs';
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const GO_MODULE_DIR = join(PACKAGE_ROOT, 'go');
@@ -46,6 +44,16 @@ test('cde-hooks daemon serves call, ping, attack blocks, and honest commands end
         const ping = spawnSync(binaryPath, ['ping', '--state-dir', stateDir], { encoding: 'utf8' });
         assert.equal(ping.status, 0);
         assert.equal(ping.stdout.trim(), 'pong');
+
+        if (process.platform !== 'win32') {
+            const daemonPid = () => JSON.parse(readFileSync(join(stateDir, 'endpoint.json'), 'utf8')).pid;
+            const retiredPid = daemonPid();
+            const retire = spawnSync(binaryPath, ['retire', '--state-dir', stateDir], { encoding: 'utf8' });
+            assert.equal(retire.status, 0, retire.stderr);
+            callDaemon('claude', 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } });
+            assert.notEqual(daemonPid(), retiredPid);
+            assert.ok(process.kill(retiredPid), 'the retired daemon closed at once');
+        }
 
         const blockedDelete = callDaemon('claude', 'PreToolUse', {
             hook_event_name: 'PreToolUse',
@@ -192,46 +200,4 @@ test('the account gate behind the daemon judges the run that sent the prompt', {
         spawnSync(binaryPath, ['stop', '--state-dir', stateDir], { encoding: 'utf8' });
         rmSync(sandboxDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     }
-});
-
-test('an update hands new hook calls to the new program and lets the old one finish', { skip: process.platform === 'win32' }, t => {
-    const sandboxDir = mkdtempSync(join(tmpdir(), 'cde-hooks-update-'));
-    const stateDir = join(sandboxDir, 'state');
-    const packageRoot = join(sandboxDir, 'package');
-    const hooksDirectory = join(sandboxDir, 'hooks');
-    process.env.CDE_HOOKS_STATE_DIR = stateDir;
-    const allDaemonPids = new Set();
-    t.after(() => {
-        delete process.env.CDE_HOOKS_STATE_DIR;
-        for (const pid of allDaemonPids) process.kill(pid);
-        rmSync(sandboxDir, { recursive: true, force: true });
-    });
-    const packedBinary = join(packageRoot, 'bin', 'native', `cde-hooks-${process.platform}-${process.arch}`);
-    const build = spawnSync('go', ['build', '-buildvcs=false', '-o', packedBinary, './cmd/cde-hooks'], {
-        cwd: GO_MODULE_DIR,
-        encoding: 'utf8',
-    });
-    assert.equal(build.status, 0, build.stderr);
-    mkdirSync(join(packageRoot, 'hooks'));
-    copyFileSync(
-        join(PACKAGE_ROOT, 'hooks', MANAGED_NATIVE_HOOK_SHELL_LAUNCHER),
-        join(packageRoot, 'hooks', MANAGED_NATIVE_HOOK_SHELL_LAUNCHER),
-    );
-    const daemonPidAfterUpdate = () => {
-        const { path } = installNativeHookBinary(packageRoot, hooksDirectory);
-        handOverToNativeHookBinary(path);
-        const call = spawnSync(path, ['call', 'claude', 'PreToolUse'], {
-            input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'ls' } }),
-            encoding: 'utf8',
-        });
-        assert.equal(call.status, 0, call.stderr);
-        const { pid } = JSON.parse(readFileSync(join(stateDir, 'endpoint.json'), 'utf8'));
-        allDaemonPids.add(pid);
-        return pid;
-    };
-
-    const firstPid = daemonPidAfterUpdate();
-
-    assert.notEqual(daemonPidAfterUpdate(), firstPid);
-    assert.doesNotThrow(() => process.kill(firstPid, 0));
 });

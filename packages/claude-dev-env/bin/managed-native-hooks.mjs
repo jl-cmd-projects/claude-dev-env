@@ -47,7 +47,7 @@ export function installNativeHookBinary(packageRoot, hooksDirectory) {
 export function handOverToNativeHookBinary(binaryPath) {
     const retirement = spawnSync(binaryPath, ['retire'], { encoding: 'utf8', timeout: 15_000 });
     if (retirement.status !== 0) {
-        console.warn(`  The running hook program stays in use until it is idle (${retirement.stderr || retirement.error}).`);
+        console.warn(`  The running hook program was not handed over cleanly (${retirement.stderr || retirement.error}).`);
     }
 }
 

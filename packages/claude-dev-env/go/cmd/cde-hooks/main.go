@@ -193,6 +193,9 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 			_, _ = io.WriteString(stderr, resp.Stderr)
 		}
 		return resp.ExitCode
+	case "hold":
+		daemon.HoldRetiredServerOpen(strings.Join(args[1:], " "), time.Minute)
+		return 0
 	case "ping", "stop", "retire":
 		fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 		fs.SetOutput(stderr)
@@ -208,7 +211,10 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 		case "stop":
 			resp, err = daemon.StopAndWait(*stateDir, 3*time.Second)
 		case "retire":
-			err = daemon.Retire(*stateDir)
+			var retiredPath string
+			if retiredPath, err = daemon.Retire(*stateDir); err == nil && retiredPath != "" {
+				err = daemon.StartDetached("", "hold", retiredPath)
+			}
 		default:
 			resp, err = daemon.Call(*stateDir, daemon.Request{Action: args[0]}, 3*time.Second)
 		}
