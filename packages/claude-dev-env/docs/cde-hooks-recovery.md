@@ -53,7 +53,7 @@ Healthy output shows `check-install` exit `0`, `pong`, a live `pid`, and `gh_pro
 | Honest command blocked | False match in shell, merge, or image policy | Reproduce with `cde-hooks call claude PreToolUse` (section 4), inspect `packages/claude-dev-env/go/internal/policy/`, and add a regression test with the fix. |
 | Flashing console windows on Windows | An entry invokes `python.exe` on Windows | Re-run the installer so all four app configs point at `cde-hooks.exe` (and `pythonw.exe` for any Antigravity Python fallback). |
 | App config lost daemon entries | Another tool overwrote a config file | Re-run the installer (daemon mode defaults on whenever the native binary is installed). |
-| A hook added by an update does not run | The daemon from before the update still answers. On macOS and Linux the installer runs `cde-hooks retire`, so the next call starts the new binary and the old daemon exits 15 minutes after its last call. | Run `cde-hooks retire` and trigger one hook call. If the binary does not know `retire`, run `cde-hooks stop`. On Windows, see the next row. |
+| A hook added by an update does not run | The daemon from before the update still answers. On macOS and Linux the installer runs `cde-hooks retire`, so the next call starts the new binary and the old daemon exits within 15 minutes of finishing its last call. | Run `cde-hooks retire` and trigger one hook call. If the binary does not know `retire`, run `cde-hooks stop`. On Windows, see the next row. |
 | Binary locked during Windows update | Active daemon holds `cde-hooks.exe` open | Run `cde-hooks stop`, rename the old binary to `cde-hooks.exe.old`, copy the new binary in place, trigger one hook call, and delete `cde-hooks.exe.old`. |
 
 ## 3. Refresh the GitHub proxy token file

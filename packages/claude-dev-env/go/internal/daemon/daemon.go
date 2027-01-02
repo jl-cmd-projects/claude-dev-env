@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -45,6 +46,8 @@ type Endpoint struct {
 	GHProxyToken string `json:"gh_proxy_token,omitempty"`
 }
 
+const maxCallDuration = 30 * time.Minute
+
 type Handler func(Request) Response
 
 type Server struct {
@@ -61,6 +64,7 @@ type Server struct {
 	stopCh   chan struct{}
 	stopOnce sync.Once
 	activity chan struct{}
+	running  atomic.Int32
 }
 
 func DefaultStateDir() string {
@@ -86,7 +90,7 @@ func endpointFilePath(stateDir string) string {
 	return filepath.Join(stateDir, "endpoint.json")
 }
 
-func socketFilePath(stateDir string) string {
+func newSocketFilePath(stateDir string) string {
 	return filepath.Join(stateDir, fmt.Sprintf("cde-hooks.%d.sock", time.Now().UnixNano()))
 }
 
@@ -149,7 +153,11 @@ func (s *Server) Serve() error {
 			}
 		}
 		s.touchActivity()
-		go s.handleConn(conn)
+		s.running.Add(1)
+		go func() {
+			defer s.running.Add(-1)
+			s.handleConn(conn)
+		}()
 	}
 }
 
@@ -184,11 +192,13 @@ func (s *Server) touchActivity() {
 func (s *Server) watchIdle() {
 	timer := time.NewTimer(s.IdleTimeout)
 	defer timer.Stop()
+	lastCall := time.Now()
 	for {
 		select {
 		case <-s.stopCh:
 			return
 		case <-s.activity:
+			lastCall = time.Now()
 			if !timer.Stop() {
 				select {
 				case <-timer.C:
@@ -197,6 +207,10 @@ func (s *Server) watchIdle() {
 			}
 			timer.Reset(s.IdleTimeout)
 		case <-timer.C:
+			if s.running.Load() > 0 && time.Since(lastCall) < maxCallDuration {
+				timer.Reset(s.IdleTimeout)
+				continue
+			}
 			s.Stop()
 			return
 		}
@@ -217,7 +231,7 @@ func WasRequestSent(err error) bool {
 
 func (s *Server) handleConn(conn net.Conn) {
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(30 * time.Minute))
+	_ = conn.SetDeadline(time.Now().Add(maxCallDuration))
 	reader := bufio.NewReaderSize(conn, 64*1024)
 	line, err := reader.ReadBytes('\n')
 	if err != nil && len(line) == 0 {
