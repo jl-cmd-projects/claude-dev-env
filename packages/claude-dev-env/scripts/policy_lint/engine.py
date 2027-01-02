@@ -122,7 +122,7 @@ def _run_rules_on_every_core(
     _all_forked_checks.clear()
     all_planned_rules = tuple(replace(each_rule, check=partial(_plan_check, each_rule)) for each_rule in all_rules)
     _, executed, failed, skipped = _run_selected_rules(all_planned_rules, document_set)
-    _all_forked_checks.sort(key=lambda check: -len(getattr(check[1], "text", range(sys.maxsize))))
+    _all_forked_checks.sort(key=lambda check: -len(check[1].text) if len(check) > 2 else -sys.maxsize)
     all_outcomes = _forked_outcomes(start_method)
     all_found = [(each_rule.rule_id, each) for (each_rule, *_), each in zip(_all_forked_checks, all_outcomes)]
     all_failed = {*failed, *(each_id for each_id, each in all_found if each is None)}
