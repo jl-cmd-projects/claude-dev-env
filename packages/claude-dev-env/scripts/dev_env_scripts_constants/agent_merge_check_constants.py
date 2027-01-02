@@ -35,6 +35,9 @@ CHECK_RUNS_ENDPOINT_TEMPLATE = (
 COMBINED_STATUS_ENDPOINT_TEMPLATE = (
     "{api_root}/repos/{slug}/commits/{sha}/status?{query}"
 )
+WORKFLOW_RUNS_ENDPOINT_TEMPLATE = (
+    "{api_root}/repos/{slug}/actions/runs?head_sha={sha}&{query}"
+)
 COMPARE_ENDPOINT_TEMPLATE = "{api_root}/repos/{slug}/compare/{base}...{head}"
 CHECK_NAME_PARAMETER = "check_name"
 PER_PAGE_PARAMETER = "per_page"
@@ -58,6 +61,7 @@ CHECK_RUN_STATUS_KEY = "status"
 CHECK_RUN_CONCLUSION_KEY = "conclusion"
 CHECK_RUN_COMPLETED_STATUS = "completed"
 ALL_PASSING_CHECK_CONCLUSIONS = frozenset({"success", "neutral", "skipped"})
+WORKFLOW_RUNS_KEY = "workflow_runs"
 STATUSES_KEY = "statuses"
 STATUS_STATE_KEY = "state"
 SUCCESS_STATUS_STATE = "success"
@@ -119,6 +123,11 @@ UNSTABLE_CHECKS_HOLD_TEMPLATE = (
     "When the base branch fails it too, fix it in its own pull request on "
     "the base branch and merge the base branch in; otherwise fix it here "
     "and push."
+)
+WORKFLOW_RUNS_HOLD_TEMPLATE = (
+    "A workflow run on this head has not finished: {runs}. Wait for it, "
+    "or cancel a run that has sat in line for over a day, then run this "
+    "check again."
 )
 REQUIRED_CHECK_STATE_TEMPLATE = "{context} ({state})"
 REQUIRED_CHECK_SEPARATOR = ", "
