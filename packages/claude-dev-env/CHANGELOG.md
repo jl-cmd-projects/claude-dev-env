@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.246.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.246.6...claude-dev-env-v8.246.7) (2027-01-02)
+
+
+### Bug Fixes
+
+* **skills:** encode root-cause, hardware-limit, and queue-jump rules ([#3536](https://github.com/jl-cmd-projects/claude-dev-env/issues/3536)) ([f7791cd](https://github.com/jl-cmd-projects/claude-dev-env/commit/f7791cd476d35a0cefab1841cbfa08e0c0e44148))
+
 ## [8.246.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.246.5...claude-dev-env-v8.246.6) (2027-01-02)
 
 

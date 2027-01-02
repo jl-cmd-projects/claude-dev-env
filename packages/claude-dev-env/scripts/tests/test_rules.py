@@ -153,3 +153,33 @@ def test_comment_policy_removes_directive_justification_guidance() -> None:
     assert "changed `# noqa` directives are removed or resolved" in category_e_prompt
     assert "every `# noqa` on an import line must be justified" not in category_e_prompt
 
+
+def test_performance_and_queue_principles_reach_skills_and_code_rules() -> None:
+    alwaysfix_text = (
+        _PACKAGE_ROOT / ".agents" / "skills" / "alwaysfix" / "SKILL.md"
+    ).read_text(encoding="utf-8").lower()
+    pr_lifecycle_text = (
+        _PACKAGE_ROOT / ".agents" / "skills" / "pr-lifecycle" / "SKILL.md"
+    ).read_text(encoding="utf-8").lower()
+    code_rules_text = (
+        _PACKAGE_ROOT / "docs" / "CODE_RULES.md"
+    ).read_text(encoding="utf-8").lower()
+
+    all_perf_phrases = (
+        "caching, timeouts, limits, and caps are a crutch until the code is fast",
+        "compute hardware limits in bandwidth, cycles, cores, or frame time",
+        "keep pacing and caps that protect an account or a person",
+    )
+    for each_phrase in all_perf_phrases:
+        assert each_phrase in alwaysfix_text
+        assert each_phrase in code_rules_text
+    assert "green with the smallest change" not in code_rules_text
+
+    all_queue_phrases = (
+        "both check runs and commit statuses",
+        "open and queued pull requests touching the failing file",
+        "front of the queue",
+    )
+    for each_phrase in all_queue_phrases:
+        assert each_phrase in alwaysfix_text
+        assert each_phrase in pr_lifecycle_text
