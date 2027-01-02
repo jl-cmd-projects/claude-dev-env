@@ -1,9 +1,7 @@
 """Check the eval root's CI wiring.
 
 The required Root suite job runs the eval suite on parallel workers, then both
-table checks. That step runs only when a file the suite reads changes: the eval
-root, the two sibling eval packages it imports, the account broker's files, or
-the settings files the tests open.
+table checks. That step runs only when a file the suite reads changes.
 """
 
 from __future__ import annotations
@@ -15,7 +13,6 @@ from itertools import pairwise
 from pathlib import Path
 
 import yaml
-
 from trial_support.config.broker_source_constants import ALL_BROKER_DIGEST_PATHS
 from trial_support.config.run_guard_constants import ALL_GUARDED_REPOSITORY_PATHS
 from trial_support.config.user_config_constants import ALL_REPOSITORY_ADAPTER_SOURCES
@@ -24,7 +21,7 @@ EVAL_ROOT = Path(__file__).resolve().parent
 REPOSITORY_ROOT = EVAL_ROOT.parents[2]
 WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "ci-tests.yml"
 EVAL_ROOT_PATTERN = ".claude/hillclimb/token-reduction/**"
-BROKER_PACKAGE_PREFIX = "packages/claude-dev-env/"
+UNREAD_PACKAGE_PATH = "scripts/repository_policy.py"
 ALL_SETTINGS_FILES_THE_TESTS_OPEN = ("pytest.ini", ".gitignore", ".github/workflows/ci-tests.yml")
 TABLE_STEP_NAME = "Token reduction results table"
 REQUIRED_JOB_KEY = "python-root"
@@ -81,36 +78,29 @@ def _path_filter(filter_name: str) -> list[str]:
     return yaml.safe_load(filter_step["with"]["filters"])[filter_name]
 
 
-def _runs_the_table_step(changed_path: str) -> bool:
-    return any(
-        fnmatchcase(changed_path, each_pattern)
-        and (each_pattern.endswith("/**") or each_pattern.count("/") == changed_path.count("/"))
-        for each_pattern in _path_filter("token_reduction")
-    )
-
-
 def test_root_suite_filter_matches_a_records_only_change() -> None:
     assert EVAL_ROOT_PATTERN in _path_filter("root_suite")
 
 
 def test_step_filter_matches_only_the_files_the_suite_reads() -> None:
-    all_package_paths = (*ALL_BROKER_DIGEST_PATHS, *ALL_REPOSITORY_ADAPTER_SOURCES)
-    all_read_paths = [BROKER_PACKAGE_PREFIX + each_path for each_path in all_package_paths]
-    all_read_paths += [
-        each_path.removeprefix(":(top)") + "/**" for each_path in ALL_GUARDED_REPOSITORY_PATHS
-    ]
-    all_read_paths += [EVAL_ROOT_PATTERN, *ALL_SETTINGS_FILES_THE_TESTS_OPEN]
-    assert [each_path for each_path in all_read_paths if not _runs_the_table_step(each_path)] == []
-    assert not _runs_the_table_step(BROKER_PACKAGE_PREFIX + "scripts/repository_policy.py")
+    all_package_paths = (*ALL_BROKER_DIGEST_PATHS, *ALL_REPOSITORY_ADAPTER_SOURCES, UNREAD_PACKAGE_PATH)
+    all_paths = [f"packages/claude-dev-env/{each_path}" for each_path in all_package_paths]
+    all_paths += [each_path.removeprefix(":(top)") + "/**" for each_path in ALL_GUARDED_REPOSITORY_PATHS]
+    all_paths += [EVAL_ROOT_PATTERN, *ALL_SETTINGS_FILES_THE_TESTS_OPEN]
+    all_matched_paths = {
+        each_path
+        for each_path in all_paths
+        for each_pattern in _path_filter("token_reduction")
+        if fnmatchcase(each_path, each_pattern)
+        and (each_pattern.endswith("/**") or each_pattern.count("/") == each_path.count("/"))
+    }
+    assert set(all_paths) - all_matched_paths == {f"packages/claude-dev-env/{UNREAD_PACKAGE_PATH}"}
 
 
 def test_table_step_skips_only_when_its_own_filter_says_no() -> None:
-    all_outputs = _workflow()["jobs"]["changes"]["outputs"]
-    assert all_outputs["token_reduction"] == "${{ steps.filter.outputs.token_reduction }}"
-    assert _table_step()["if"] == (
-        "(github.event_name != 'pull_request' && github.event_name != 'merge_group')"
-        " || needs.changes.outputs.token_reduction != 'false'"
-    )
+    all_jobs = _workflow()["jobs"]
+    assert all_jobs["changes"]["outputs"]["token_reduction"] == "${{ steps.filter.outputs.token_reduction }}"
+    assert _table_step()["if"] == all_jobs[REQUIRED_JOB_KEY]["if"].replace("root_suite", "token_reduction")
 
 
 def test_table_step_runs_compare_check_after_build_check() -> None:

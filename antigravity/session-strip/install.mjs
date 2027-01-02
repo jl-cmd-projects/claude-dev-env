@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { buildCoreFiles } from './bin/core-loader.mjs'
 
 const FILES = [
   'plugin.json',
@@ -42,8 +42,16 @@ function removeTarget(dir) {
   return true
 }
 
+function buildCoreFiles() {
+  const dir = join(repoRoot, 'packages', 'session-strip', 'hooks')
+  return readdirSync(dir).filter(file => /^[\w-]+\.ts$/.test(file)).map(file => [
+    file.replace(/ts$/, 'mjs'),
+    stripTypeScriptTypes(readFileSync(join(dir, file), 'utf8')).replace(/from '\.\/([\w-]+)(?:\.ts)?'/g, "from './$1.mjs'"),
+  ])
+}
+
 function copyBundle() {
-  const coreFiles = buildCoreFiles(repoRoot)
+  const coreFiles = buildCoreFiles()
   if (statOf(targetDir)?.isSymbolicLink()) removeTarget(targetDir)
   mkdirSync(join(targetDir, 'bin'), { recursive: true })
   for (const rel of FILES) copyFileSync(join(srcDir, rel), join(targetDir, rel))
@@ -99,7 +107,7 @@ if (checkOnly) {
   for (const rel of [...FILES, 'mcp_config.json']) {
     if (!existsSync(join(targetDir, rel))) fail(`missing ${rel} in ${targetDir}`)
   }
-  for (const [name, script] of buildCoreFiles(repoRoot)) {
+  for (const [name, script] of buildCoreFiles()) {
     const file = join(targetDir, 'core', name)
     if (!existsSync(file) || readFileSync(file, 'utf8') !== script) fail(`core/${name} in ${targetDir} does not match ${repoRoot}. Re-run the plugin installer.`)
   }

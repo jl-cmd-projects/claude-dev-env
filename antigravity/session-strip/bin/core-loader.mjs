@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { registerHooks, stripTypeScriptTypes } from 'node:module'
+import { existsSync, readFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -45,17 +45,6 @@ export function resolveRepoRoot(explicitRoot, startDir = import.meta.dirname) {
 }
 
 const CORE_MODULES = ['strip', 'journal', 'steps', 'moves', 'drill', 'ribbon', 'view', 'calls', 'redact', 'plain', 'text']
-const LOCAL_IMPORT = /from '\.\/([\w-]+)(?:\.ts)?'/g
-
-const sourceDir = repoRoot => resolve(repoRoot, 'packages', 'session-strip', 'hooks')
-
-export function buildCoreFiles(repoRoot) {
-  const dir = sourceDir(repoRoot)
-  return readdirSync(dir).filter(file => /^[\w-]+\.ts$/.test(file)).map(file => [
-    file.replace(/ts$/, 'mjs'),
-    stripTypeScriptTypes(readFileSync(join(dir, file), 'utf8')).replace(LOCAL_IMPORT, "from './$1.mjs'"),
-  ])
-}
 
 export async function loadSessionStripCore(explicitRoot) {
   const repoRoot = resolveRepoRoot(explicitRoot)
@@ -63,7 +52,8 @@ export async function loadSessionStripCore(explicitRoot) {
   const builtDir = resolve(import.meta.dirname, '..', 'core')
   const isBuilt = existsSync(builtDir)
   if (!isBuilt) ensureTsHooks()
-  const load = async name => [name, await import(pathToFileURL(isBuilt ? join(builtDir, `${name}.mjs`) : join(sourceDir(repoRoot), `${name}.ts`)).href)]
+  const [dir, extension] = isBuilt ? [builtDir, 'mjs'] : [resolve(repoRoot, 'packages', 'session-strip', 'hooks'), 'ts']
+  const load = async name => [name, await import(pathToFileURL(join(dir, `${name}.${extension}`)).href)]
   const promise = Promise.all(CORE_MODULES.map(load)).then(modules => ({ repoRoot, ...Object.fromEntries(modules) }))
   cache.set(repoRoot, promise)
   return promise
