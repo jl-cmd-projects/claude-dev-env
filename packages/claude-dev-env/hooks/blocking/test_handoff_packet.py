@@ -258,13 +258,13 @@ def test_should_leave_a_handoff_with_no_local_files_unchanged(project_files: Pat
 
 
 def test_should_flag_and_inject_missing_working_principles(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], project_files: Path) -> None:
-    draft = handoff("Branch `fix/export-pagination` at `abc1234` on GitHub.", include_principles=False)
+    draft = handoff("See main.", include_principles=False)
+    gate = lambda text: denied_reason(run_gate(monkeypatch, capsys, "mcp__hearthbot__reply", {"text": text}))
     assert [each.kind for each in handoff_packet.findings_on_this_machine(draft)] == [MISSING_PRINCIPLES_KIND]
-    assert "Working principles" in (denied_reason(run_gate(monkeypatch, capsys, "mcp__hearthbot__reply", {"text": draft})) or "")
+    assert "Working principles" in (gate(draft) or "")
     built = handoff_packet.packet_on_this_machine(draft)
-    assert not handoff_packet.findings_on_this_machine(built) and load_principles() in built
+    assert not handoff_packet.findings_on_this_machine(built) and load_principles() in built and gate(built) is None
     assert built.index(FOLD_OPEN) < built.index("## Working principles") < built.rindex(FOLD_CLOSE)
-    assert denied_reason(run_gate(monkeypatch, capsys, "mcp__hearthbot__reply", {"text": built})) is None
 
 
 def run_gate(

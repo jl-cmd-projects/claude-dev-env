@@ -15,8 +15,7 @@ from clean_checks.config.constants import (
     SPECIFIC_TEMPLATE,
 )
 
-_PRINCIPLES_PATH = Path(__file__).resolve().parents[6] / "_shared/prompt-principles/principles.md"
-_CANONICAL_PRINCIPLES = _PRINCIPLES_PATH.read_text(encoding="utf-8").strip() if _PRINCIPLES_PATH.is_file() else ""
+_PRINCIPLES = (Path(__file__).resolve().parents[6] / "_shared/prompt-principles/principles.md").read_text(encoding="utf-8").strip()
 
 
 def _opening_and_body(handoff_text: str) -> tuple[str, str]:
@@ -54,9 +53,7 @@ def grade(case: dict, handoff_text: str) -> dict[str, bool]:
             )
             for each_specific in case["specifics"]
         ),
-        "no_instructions": not INSTRUCTION_PATTERN.search(
-            FENCE_PATTERN.sub("", handoff_text.replace(_CANONICAL_PRINCIPLES, "") if _CANONICAL_PRINCIPLES else handoff_text)
-        ),
+        "no_instructions": not INSTRUCTION_PATTERN.search(FENCE_PATTERN.sub("", handoff_text.replace(_PRINCIPLES, ""))),
         "facts": all(
             re.search(each_fact, handoff_text, re.IGNORECASE)
             for each_fact in case["required_facts"]

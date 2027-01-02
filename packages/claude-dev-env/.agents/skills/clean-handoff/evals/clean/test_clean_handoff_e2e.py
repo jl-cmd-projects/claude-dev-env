@@ -7,13 +7,10 @@ import sys
 from pathlib import Path
 
 SUITE_ROOT = Path(__file__).resolve().parent
-if str(SUITE_ROOT) not in sys.path:
-    sys.path.insert(0, str(SUITE_ROOT))
-
+sys.path.insert(0, str(SUITE_ROOT))
 from clean_checks.grading import grade
 
 PACKET_SCRIPT = SUITE_ROOT.parents[4] / "hooks" / "blocking" / "handoff_packet.py"
-PRINCIPLES_FILE = SUITE_ROOT.parents[4] / "_shared" / "prompt-principles" / "principles.md"
 STAND_IN_CODEX = """import json, sys
 from pathlib import Path
 prompt = sys.stdin.read()
@@ -57,17 +54,16 @@ def test_runner_handoffs_pass_the_checks_and_the_packet_tool(tmp_path: Path) -> 
     assert completed_run.returncode == 0, completed_run.stderr
     assert completed_run.stderr.count("8/8, failed: none") == 3
     handoff_by_case = json.loads(responses_path.read_text(encoding="utf-8-sig"))
-    canonical_principles = PRINCIPLES_FILE.read_text(encoding="utf-8").strip()
+    principles = (SUITE_ROOT.parents[4] / "_shared/prompt-principles/principles.md").read_text(encoding="utf-8").strip()
     case_by_id = {each["id"]: each for each in json.loads((SUITE_ROOT / "cases.json").read_text(encoding="utf-8-sig"))}
 
     for each_case_id, each_handoff in handoff_by_case.items():
         draft_path = tmp_path / f"{each_case_id}.md"
         draft_path.write_text(each_handoff, encoding="utf-8")
         built_path = tmp_path / f"{each_case_id}-handoff.md"
-        for each_command, each_expected_code in (
-            (["check", str(draft_path)], 1),
-            (["build", str(draft_path), "-o", str(built_path)], 0),
-            (["check", str(built_path)], 0),
+        for each_command in (
+            ["build", str(draft_path), "-o", str(built_path)],
+            ["check", str(built_path)],
         ):
             packet_call = subprocess.run(
                 [sys.executable, str(PACKET_SCRIPT), *each_command],
@@ -75,7 +71,8 @@ def test_runner_handoffs_pass_the_checks_and_the_packet_tool(tmp_path: Path) -> 
                 text=True,
                 check=False,
             )
-            assert packet_call.returncode == each_expected_code, packet_call.stderr
+            assert packet_call.returncode == 0, packet_call.stderr
+        assert subprocess.run([sys.executable, str(PACKET_SCRIPT), "check", str(draft_path)], capture_output=True).returncode == 1
         built_text = built_path.read_text(encoding="utf-8")
-        assert canonical_principles in built_text and built_text.strip().startswith(each_handoff.strip())
+        assert principles in built_text and built_text.strip().startswith(each_handoff.strip())
         assert all(grade(case_by_id[each_case_id], built_text).values())

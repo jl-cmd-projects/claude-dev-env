@@ -36,8 +36,8 @@ import re
 import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-_PRINCIPLES_PATH = Path(__file__).resolve().parents[4] / "_shared/prompt-principles"
-_PRINCIPLES_DIR = str(_PRINCIPLES_PATH if _PRINCIPLES_PATH.is_dir() else Path.home() / ".claude/_shared/prompt-principles")
+_PRINCIPLES = Path(__file__).resolve().parents[4] / "_shared/prompt-principles"
+_PRINCIPLES_DIR = str(_PRINCIPLES if _PRINCIPLES.is_dir() else Path.home() / ".claude/_shared/prompt-principles")
 if _PRINCIPLES_DIR not in sys.path:
     sys.path.insert(0, _PRINCIPLES_DIR)
 from prompt_principles import has_principles, load_principles

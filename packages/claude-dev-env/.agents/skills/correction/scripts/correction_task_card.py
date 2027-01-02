@@ -24,8 +24,8 @@ import re
 import sys
 from pathlib import Path
 
-_PRINCIPLES_PATH = Path(__file__).resolve().parents[4] / "_shared/prompt-principles"
-_PRINCIPLES_DIR = str(_PRINCIPLES_PATH if _PRINCIPLES_PATH.is_dir() else Path.home() / ".claude/_shared/prompt-principles")
+_PRINCIPLES = Path(__file__).resolve().parents[4] / "_shared/prompt-principles"
+_PRINCIPLES_DIR = str(_PRINCIPLES if _PRINCIPLES.is_dir() else Path.home() / ".claude/_shared/prompt-principles")
 if _PRINCIPLES_DIR not in sys.path:
     sys.path.insert(0, _PRINCIPLES_DIR)
 from prompt_principles import ensure_principles
@@ -141,12 +141,12 @@ def build_task_card(
         CardInputRunFatal: a field is empty, spans lines, runs long, or names
             an absolute file path.
     """
-    raw_prompt = PROMPT_TEMPLATE.format(
+    prompt = PROMPT_TEMPLATE.format(
         brief=_required_text(all_card_fields, BRIEF_KEY),
         file_lines=_file_lines(all_card_fields),
         playbook_steps=handed_off_playbook_steps(playbook_text),
     )
-    prompt = ensure_principles(raw_prompt)
+    prompt = ensure_principles(prompt)
     all_card_texts = (
         _card_title(all_card_fields),
         _one_line_text(all_card_fields, TLDR_KEY),

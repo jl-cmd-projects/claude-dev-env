@@ -53,8 +53,7 @@ def _section_text(detail_text: str, title: str) -> str:
 
 def _without_appendix(detail_text: str) -> str:
     appendix_match = APPENDIX_HEADING_PATTERN.search(detail_text)
-    trimmed = detail_text[: appendix_match.start()] if appendix_match else detail_text
-    return re.sub(r"(?ims)(?:^|\n)#{1,6}[ \t]+working principles[ \t]*\n(?:(?!^#{1,6}[ \t]+\S|^[ \t]*</details>).)*(?:\n|$)", "\n", trimmed)
+    return re.sub(r"(?ims)^#+ +working principles.*?(?=^#+ |^</details>|\Z)", "", detail_text[: appendix_match.start()] if appendix_match else detail_text)
 
 
 def _word_count(text: str) -> int:

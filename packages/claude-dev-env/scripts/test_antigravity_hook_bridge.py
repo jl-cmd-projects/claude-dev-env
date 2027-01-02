@@ -837,13 +837,12 @@ _IMAGE_READ_SIZE_GATE_HOOK = (
 )
 _BABYSIT_MODEL_GATE_HOOK = _PACKAGE_HOOKS_DIR / "blocking" / "pr_babysit_model_gate.py"
 _WRITE_DISPATCHER_HOOK = _PACKAGE_HOOKS_DIR / "blocking" / "pre_tool_use_dispatcher.py"
-_PRINCIPLES_TEXT = (_SCRIPTS_DIR.parent / "_shared/prompt-principles/principles.md").read_text(encoding="utf-8").strip()
 _COMPLETE_BRIEF = (
     "Outcome: reply with the single word PONG to the caller via send_message.\n"
     "On a blocker: reply with the word BLOCKED and the reason.\n"
-    "This is a payload-capture probe. Do nothing else.\n\n"
-    + _PRINCIPLES_TEXT
+    "This is a payload-capture probe. Do nothing else."
 )
+_COMPLETE_BRIEF += "\n\n" + (_SCRIPTS_DIR.parent / "_shared/prompt-principles/principles.md").read_text(encoding="utf-8").strip()
 _INCOMPLETE_BRIEF = "This is a payload-capture probe. Reply with PONG."
 _OVER_LIMIT_SECTION = "## Steps\n" + "".join(
     f"Detail line {each_index}.\n" for each_index in range(9)
