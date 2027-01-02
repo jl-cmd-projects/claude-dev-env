@@ -1203,7 +1203,7 @@ def test_should_give_a_late_gate_the_whole_time_left_when_no_other_gate_matches(
     assert all_seconds_left["beta"] > run_budget * 0.9
 
 
-def test_should_read_a_curly_quote_when_standard_input_is_not_utf8(
+def test_should_run_a_nested_gate_on_any_text_when_the_system_is_not_utf8(
     tmp_path: pathlib.Path,
 ) -> None:
     _make_checkout(
@@ -1213,8 +1213,15 @@ def test_should_read_a_curly_quote_when_standard_input_is_not_utf8(
     )
     hook_environment = dict(os.environ)
     hook_environment["CLAUDE_PROJECT_DIR"] = str(tmp_path)
-    hook_environment["PYTHONIOENCODING"] = "cp1252"
-    payload = _user_prompt_submit_payload("say \u201chello\u201d")
+    hook_environment.update(
+        {
+            "PYTHONIOENCODING": "cp1252",
+            "PYTHONUTF8": "0",
+            "PYTHONCOERCECLOCALE": "0",
+            "LC_ALL": "C",
+        }
+    )
+    payload = _user_prompt_submit_payload("say \u201chello\u201d \U0001f600")
     completed_process = subprocess.run(
         [sys.executable, str(HOOK_SCRIPT_PATH)],
         input=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
