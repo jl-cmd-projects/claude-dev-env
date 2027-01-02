@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from functools import lru_cache
 from io import StringIO
 from pathlib import Path, PurePosixPath
 from types import ModuleType
@@ -12,49 +13,17 @@ from .config import constants
 from .model import Diagnostic, Document, DocumentSet, Location, SelectionKind, Severity
 
 
-def _make_cached_ast_parse(original_parse: Callable[..., ast.AST]) -> Callable[..., ast.AST]:
-    parse_cache: dict[str, ast.AST | SyntaxError] = {}
-
-    def _cached_parse(source: str | bytes | ast.AST, *all_args: object, **all_kwargs: object) -> ast.AST:
-        if not isinstance(source, str) or all_args or all_kwargs:
-            return original_parse(source, *all_args, **all_kwargs)
-        cached = parse_cache.get(source)
-        if cached is not None:
-            if isinstance(cached, SyntaxError):
-                raise cached
-            return cached
-        try:
-            parsed = original_parse(source)
-        except SyntaxError as error:
-            parse_cache[source] = error
-            raise
-        parse_cache[source] = parsed
-        return parsed
-
-    return _cached_parse
-
-
 @contextmanager
 def _python_ast_scope() -> Iterator[None]:
-    original_parse, original_walk = ast.parse, ast.walk
-    walk_cache: dict[int, tuple[ast.Module, tuple[ast.AST, ...]]] = {}
-
-    def _cached_walk(node: ast.AST) -> Iterator[ast.AST]:
-        if not isinstance(node, ast.Module):
-            return original_walk(node)
-        cached = walk_cache.get(id(node))
-        if cached is not None and cached[0] is node:
-            return iter(cached[1])
-        all_nodes = tuple(original_walk(node))
-        walk_cache[id(node)] = (node, all_nodes)
-        return iter(all_nodes)
-
-    ast.parse = _make_cached_ast_parse(original_parse)
-    ast.walk = _cached_walk
+    orig_parse, orig_walk = ast.parse, ast.walk
+    cached_parse = lru_cache(maxsize=16)(orig_parse)
+    cached_walk = lru_cache(maxsize=16)(lambda node: tuple(orig_walk(node)))
+    ast.parse = lambda src, *a, **kw: cached_parse(src) if isinstance(src, str) and not a and not kw else orig_parse(src, *a, **kw)
+    ast.walk = lambda node: iter(cached_walk(node)) if isinstance(node, ast.Module) else orig_walk(node)
     try:
         yield
     finally:
-        ast.parse, ast.walk = original_parse, original_walk
+        ast.parse, ast.walk = orig_parse, orig_walk
 
 
 def _terminology_diagnostic(finding: str) -> Diagnostic:
@@ -96,21 +65,12 @@ def terminology_diagnostics(
         all_arguments = (document_set.repository_root,)
     else:
         return ()
-    all_scoped_paths = document_set.scoped_paths
-    if all_scoped_paths is not None and not all_scoped_paths:
+    if document_set.scoped_paths == ():
         return ()
     terminology_module = load_module(constants.TERMINOLOGY_SWEEP_MODULE_NAME)
-    helper_stdout = StringIO()
-    helper_stderr = StringIO()
-    all_keywords: dict[str, object] = (
-        {}
-        if all_scoped_paths is None
-        else {"all_paths": tuple(each_path.as_posix() for each_path in all_scoped_paths)}
-    )
-    with redirect_stdout(helper_stdout), redirect_stderr(helper_stderr):
-        all_findings = getattr(terminology_module, checker_name)(
-            *all_arguments, **all_keywords
-        )
+    all_keywords = {} if document_set.scoped_paths is None else {"all_paths": tuple(p.as_posix() for p in document_set.scoped_paths)}
+    with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+        all_findings = getattr(terminology_module, checker_name)(*all_arguments, **all_keywords)
     return tuple(_terminology_diagnostic(each_finding) for each_finding in all_findings)
 
 

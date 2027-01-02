@@ -51,10 +51,8 @@ folders; within one skill the blocking check above already covers the copy.
 """
 
 import ast
-import contextlib
-import contextvars
+import copy
 import sys
-from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -234,68 +232,25 @@ def _is_comparable_sibling(sibling_path: Path, written_file_name: str) -> bool:
     return not is_test_file(sibling_path.name)
 
 
-_DirectorySignatureEntries = tuple[tuple[str, tuple[tuple[str, str], ...]], ...]
-_BATCH_SIBLING_SIGNATURES: contextvars.ContextVar[
-    dict[Path, _DirectorySignatureEntries] | None
-] = contextvars.ContextVar("batch_sibling_signatures", default=None)
+from functools import lru_cache
 
 
-def _read_sibling_tree(sibling_path: Path) -> ast.Module | None:
+@lru_cache(maxsize=512)
+def _cached_sibling_file_signatures(
+    sibling_path: Path, mtime_ns: int, size: int
+) -> tuple[tuple[str, str], ...]:
+    del mtime_ns, size
     try:
         sibling_source = sibling_path.read_text(encoding="utf-8")
-        padded = "\n" + sibling_source
-        if not any(each_marker in padded for each_marker in ("\ndef ", "\nasync def ", "\ndef\t", "\nasync\t")):
-            return None
-        return ast.parse(sibling_source)
+        if "\ndef " not in ("\n" + sibling_source) and "\nasync def " not in ("\n" + sibling_source):
+            return ()
+        sibling_tree = ast.parse(sibling_source)
     except (OSError, UnicodeDecodeError, SyntaxError):
-        return None
-
-
-def _directory_signature_entries(directory: Path, excluded_file_name: str = "") -> _DirectorySignatureEntries:
-    all_directory_entries: list[tuple[str, tuple[tuple[str, str], ...]]] = []
-    try:
-        all_entries = sorted(directory.iterdir())
-    except OSError:
         return ()
-    for each_entry in all_entries:
-        if not _is_comparable_sibling(each_entry, excluded_file_name):
-            continue
-        sibling_tree = _read_sibling_tree(each_entry)
-        if sibling_tree is None:
-            continue
-        all_pairs = tuple(
-            (each_signature, f"{each_entry.name}::{each_name}")
-            for each_name, each_signature in _top_level_function_signatures(sibling_tree).items()
-        )
-        if all_pairs:
-            all_directory_entries.append((each_entry.name, all_pairs))
-    return tuple(all_directory_entries)
-
-
-@contextlib.contextmanager
-def batch_sibling_signatures_scope(all_directories: Iterable[Path] = ()) -> Iterator[None]:
-    """Share sibling module signatures across one batch of file checks."""
-    entries_by_directory: dict[Path, _DirectorySignatureEntries] = {
-        each_dir: _directory_signature_entries(each_dir)
-        for each_dir in dict.fromkeys(each_path.resolve() for each_path in all_directories)
-    }
-    reset_token = _BATCH_SIBLING_SIGNATURES.set(entries_by_directory)
-    try:
-        yield
-    finally:
-        _BATCH_SIBLING_SIGNATURES.reset(reset_token)
-
-
-def _signatures_from_entries(
-    all_directory_entries: _DirectorySignatureEntries, written_file_name: str
-) -> dict[str, list[str]]:
-    source_names_by_signature: dict[str, list[str]] = {}
-    for each_file_name, each_pairs in all_directory_entries:
-        if each_file_name == written_file_name:
-            continue
-        for each_signature, each_location in each_pairs:
-            source_names_by_signature.setdefault(each_signature, []).append(each_location)
-    return source_names_by_signature
+    return tuple(
+        (each_signature, f"{sibling_path.name}::{each_name}")
+        for each_name, each_signature in _top_level_function_signatures(sibling_tree).items()
+    )
 
 
 def _sibling_signatures(
@@ -319,17 +274,23 @@ def _sibling_signatures(
     """
     written_path = Path(file_path)
     directory = written_path.parent if sibling_directory is None else sibling_directory
-    batch_entries = _BATCH_SIBLING_SIGNATURES.get()
-    if batch_entries is not None:
-        resolved_directory = directory.resolve()
-        directory_entries = batch_entries.get(resolved_directory)
-        if directory_entries is None:
-            directory_entries = _directory_signature_entries(resolved_directory)
-            batch_entries[resolved_directory] = directory_entries
-        return _signatures_from_entries(directory_entries, written_path.name)
-    return _signatures_from_entries(
-        _directory_signature_entries(directory, written_path.name), written_path.name
-    )
+    source_names_by_signature: dict[str, list[str]] = {}
+    try:
+        all_entries = sorted(directory.iterdir())
+    except OSError:
+        return {}
+    for each_entry in all_entries:
+        if not _is_comparable_sibling(each_entry, written_path.name):
+            continue
+        try:
+            stat_result = each_entry.stat()
+        except OSError:
+            continue
+        for each_signature, each_location in _cached_sibling_file_signatures(
+            each_entry.resolve(), stat_result.st_mtime_ns, stat_result.st_size
+        ):
+            source_names_by_signature.setdefault(each_signature, []).append(each_location)
+    return source_names_by_signature
 
 
 def check_duplicate_function_body_across_files(
@@ -412,34 +373,30 @@ def check_duplicate_function_body_across_files(
     )
 
 
-_MISSING_AST_FIELD = object()
+class _StringConstantCanonicalizer(ast.NodeTransformer):
+    """Rewrite every string-literal constant to one placeholder.
 
+    Two copied blocks most often differ only in a message string — a logging or
+    error suffix the author tweaked while leaving the call, selector, and control
+    structure identical. Canonicalizing string constants before dumping lets such
+    blocks collide while a different call target, selector, or numeric constant
+    still keeps two blocks distinct. Non-string constants (numbers, ``None``,
+    booleans) are left untouched so a genuine value difference stays visible.
+    """
 
-def _dump_ast_node(node: ast.AST) -> str:
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return "Constant('')"
-    cls = type(node)
-    all_parts: list[str] = []
-    is_keyword_mode = False
-    for each_field_name in node._fields:
-        field_value = getattr(node, each_field_name, _MISSING_AST_FIELD)
-        if field_value is _MISSING_AST_FIELD or (
-            field_value is None
-            and getattr(cls, each_field_name, _MISSING_AST_FIELD) is None
-        ):
-            is_keyword_mode = True
-            continue
-        rendered = _dump_canonical_ast(field_value)
-        all_parts.append(f"{each_field_name}={rendered}" if is_keyword_mode else rendered)
-    return f"{cls.__name__}({', '.join(all_parts)})"
+    def visit_Constant(self, node: ast.Constant) -> ast.Constant:
+        """Replace a string-valued constant with a fixed placeholder string.
 
+        Args:
+            node: The constant node under transformation.
 
-def _dump_canonical_ast(value: object) -> str:
-    if isinstance(value, ast.AST):
-        return _dump_ast_node(value)
-    if isinstance(value, list):
-        return f"[{', '.join(_dump_canonical_ast(each) for each in value)}]"
-    return repr(value)
+        Returns:
+            A placeholder constant for a string value, or the node unchanged for
+            any non-string constant.
+        """
+        if isinstance(node.value, str):
+            return ast.copy_location(ast.Constant(value=""), node)
+        return node
 
 
 def _normalized_statement_dump(statement: ast.stmt) -> str:
@@ -448,8 +405,8 @@ def _normalized_statement_dump(statement: ast.stmt) -> str:
     Canonicalizes every string-literal constant to one placeholder before
     dumping, so two statements that differ only in a message string still produce
     the same dump. The call structure, selectors, exception handlers, and numeric
-    constants are preserved, so a logic difference still keeps two statements
-    distinct.
+    constants are preserved, so a genuine logic difference still keeps two
+    statements distinct.
 
     Args:
         statement: The statement node to fingerprint.
@@ -458,7 +415,10 @@ def _normalized_statement_dump(statement: ast.stmt) -> str:
         The annotate-fields-suppressed AST dump of the statement after string
         constants are canonicalized.
     """
-    return _dump_canonical_ast(statement)
+    canonical_statement = _StringConstantCanonicalizer().visit(
+        copy.deepcopy(statement)
+    )
+    return ast.dump(canonical_statement, annotate_fields=False)
 
 
 def _memoized_statement_dump(

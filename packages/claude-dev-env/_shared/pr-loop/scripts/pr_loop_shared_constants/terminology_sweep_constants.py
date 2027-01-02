@@ -257,14 +257,7 @@ ALL_GIT_GREP_BASE_TREE_COMMAND_PREFIX: tuple[str, ...] = (
 )
 
 ALL_GIT_GREP_BASE_TREE_BATCH_COMMAND_PREFIX: tuple[str, ...] = (
-    "git",
-    "grep",
-    "-h",
-    "--only-matching",
-    "--word-regexp",
-    "--fixed-strings",
-    "-f",
-    "-",
+    "git", "grep", "-h", "--only-matching", "--word-regexp", "--fixed-strings", "-f", "-",
 )
 
 GIT_BASE_TREE_REVISION: str = "HEAD"

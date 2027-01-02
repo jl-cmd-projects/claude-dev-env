@@ -113,6 +113,8 @@ def _comment_occurrences(
     if extension in ALL_PYTHON_EXTENSIONS:
         return _python_comment_occurrences(content, include_directive_comments)
     if extension in ALL_JAVASCRIPT_EXTENSIONS:
+        if "//" not in content and "/*" not in content:
+            return [], True
         all_occurrences = extract_javascript_comment_occurrences(
             content, include_directive_comments
         )
@@ -137,6 +139,8 @@ def _python_comment_occurrences(
     content: str, include_directive_comments: bool = True
 ) -> tuple[list[tuple[str, int, bool]], bool]:
     """Return Python comments with exact lines and a tokenize status."""
+    if "#" not in content:
+        return [], True
     source_lines = content.split("\n")
     try:
         all_tokens = list(_python_tokens(content))

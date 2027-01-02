@@ -3,9 +3,8 @@ from __future__ import annotations
 import multiprocessing
 import os
 import sys
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ProcessPoolExecutor
-from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from functools import partial
 from pathlib import Path, PurePosixPath
@@ -16,7 +15,6 @@ from .config.constants import (
     ARCHIVED_AUDIT_RUBRICS_DIRECTORY_NAME,
     ARCHIVED_HOOKS_DIRECTORY_NAME,
     ARCHIVED_SKILLS_DIRECTORY_NAME,
-    PYTHON_SUFFIX,
 )
 from .model import (
     ChangeSetRule,
@@ -38,27 +36,6 @@ _ALL_RULE_FAULTS = (
     AttributeError, ImportError, KeyError, OSError, RuntimeError,
     SyntaxError, TypeError, UnicodeError, ValueError,
 )
-
-
-@contextmanager
-def _batch_rule_scope(
-    all_rules: tuple[Rule, ...],
-    document_set: DocumentSet,
-) -> Iterator[None]:
-    all_py_count = sum(1 for each_doc in document_set.documents if each_doc.path.suffix.lower() == PYTHON_SUFFIX)
-    if all_py_count <= 1:
-        yield
-        return
-    all_rule_ids = {each_rule.rule_id for each_rule in all_rules}
-    if "validators" in all_rule_ids:
-        adapters._hooks_module("validators.run_all_validators")
-    if "code-rules" in all_rule_ids:
-        adapters._hooks_module("blocking.code_rules_enforcer")
-    duplicate_module = sys.modules.get("code_rules_duplicate_body") if "code-rules" in all_rule_ids else None
-    with ExitStack() as scope_stack:
-        if duplicate_module is not None:
-            scope_stack.enter_context(duplicate_module.batch_sibling_signatures_scope())
-        yield
 
 
 def lint(
@@ -83,10 +60,9 @@ def lint(
         tuple(all_registry) if all_registry is not None else default_registry()
     )
     selected = selected_rules(candidate_rules, request.rule_sets)
-    with _batch_rule_scope(selected, document_set):
-        all_diagnostics, executed, failed, skipped = _run_rules_on_every_core(
-            selected, document_set
-        )
+    all_diagnostics, executed, failed, skipped = _run_rules_on_every_core(
+        selected, document_set
+    )
     return LintReport(
         1,
         tuple(sorted(all_diagnostics, key=_diagnostic_sort_key)),
@@ -106,23 +82,7 @@ def lint_changed_files(
     all_rule_sets: frozenset[str] = frozenset({"changed"}),
     all_registry: Sequence[Rule] | None = None,
 ) -> LintReport:
-    """Run policy lint on changed files from a base diff, staged index, or path list.
-
-    Args:
-        repository_root: Repository root containing the files.
-        all_paths: Optional file paths to scope ``base_revision`` or ``is_staged``,
-            or to check directly when neither is set.
-        base_revision: Revision compared against the worktree via merge base.
-        is_staged: Whether to lint staged index changes against HEAD.
-        all_rule_sets: Rule sets requested by the caller.
-        all_registry: Optional registry replacement.
-
-    Returns:
-        A report of diagnostics and rule execution state.
-
-    Raises:
-        ValueError: Both ``base_revision`` and ``is_staged`` are set, or no source is named.
-    """
+    """Run policy lint on changed files from a base diff, staged index, or path list."""
     if base_revision is not None and is_staged:
         raise ValueError("Choose either base_revision or is_staged, not both")
     all_resolved_paths = None if all_paths is None else tuple(Path(each_path) for each_path in all_paths)
@@ -165,15 +125,7 @@ def _runtime_document_set(document_set: DocumentSet) -> DocumentSet:
         for each_pair in document_set.renamed_paths
         if _is_runtime_path(each_pair[1])
     )
-    all_scoped_paths = (
-        None
-        if document_set.scoped_paths is None
-        else tuple(
-            each_path
-            for each_path in document_set.scoped_paths
-            if _is_runtime_path(each_path)
-        )
-    )
+    all_scoped_paths = None if document_set.scoped_paths is None else tuple(each_path for each_path in document_set.scoped_paths if _is_runtime_path(each_path))
     return DocumentSet(
         all_documents,
         document_set.selection,
@@ -191,6 +143,9 @@ def _run_rules_on_every_core(
     start_method = ALL_FORK_START_METHODS_BY_PLATFORM.get(sys.platform)
     if len(document_set.documents) <= 1 or start_method is None:
         return _run_selected_rules(all_rules, document_set)
+    for each_rule_id, each_module in (("validators", "validators.run_all_validators"), ("code-rules", "blocking.code_rules_enforcer")):
+        if any(each_rule.rule_id == each_rule_id for each_rule in all_rules):
+            adapters._hooks_module(each_module)
     _all_forked_checks.clear()
     all_planned_rules = tuple(
         replace(each_rule, check=partial(_plan_check, each_rule.rule_id, each_rule.check)) for each_rule in all_rules
